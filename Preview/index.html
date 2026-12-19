@@ -17,17 +17,23 @@ output{display:block;min-height:50px;color:#fdc269;margin-top:12px}footer{border
 canvas{touch-action:none;aspect-ratio:1/1;cursor:grab}
 button{margin:2px 0}button[aria-pressed=true]{background:#fdc269;color:#101619}
 @media(max-width:720px){canvas{aspect-ratio:1.25;max-height:none}}
+#rows{margin:8px 0 14px} #rows div{padding:6px 0}
+h1{font-size:clamp(26px,3.1vw,42px);margin:8px 0}
+output{min-height:26px;margin-top:9px;font-size:14px}
+button{font-size:14px;padding:10px 12px}
+#demo{background:#fdc269;color:#101619;font-weight:700}
+main{padding-top:2vw}
 </style>
 <main>
-<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.5.2</span></header>
+<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.6.0</span></header>
 <section>
 <div style="position:relative"><button id="resume" hidden style="position:absolute;top:10px;left:10px;background:#fdc269;color:#101619">Пауза · Продолжить ▶</button><canvas aria-label="Полигон с трёхэтажным каркасом"></canvas></div>
-<article><small>ЖЕЛЕЗОБЕТОН</small><h1>Под своим весом</h1>
-<p>Первый щелчок раскалывает колонну. Второй по любому её блоку дробит всю опору на мелкие обломки.</p>
-<div id="rows"></div>
+<article><small>ИГРОВАЯ СИМУЛЯЦИЯ</small><h1>Выстрел танка</h1>
+<p>Щёлкните по зданию или запустите демонстрацию на новом каркасе с замедлением ×4.</p>
+<button id="demo">▶ Демо-выстрел</button> <button id="mode" aria-pressed="true">Режим · танк</button><output aria-live="polite">Переключите режим для ручного разрушения.</output><div id="rows"></div>
 <button id="steel" aria-pressed="false">Арматура</button> <button id="slow" aria-pressed="false">Замедлить ×4</button> <button id="pause">Пауза</button>
 <button id="reset">Заново</button><br>
 <button id="save">Сохранить</button> <button id="load">Загрузить</button>
-<output aria-live="polite">Перетаскивайте для поворота, крутите колесо для масштаба.</output></article>
+</article>
 </section><footer>ГРАВИТАЦИЯ 9,81 м/с² · CANNON-ES <a href="../Docs/Concept.png">Открыть концепт района ↗</a></footer></main>
 <script src="range.js"></script></html>

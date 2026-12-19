@@ -1,3 +1,4 @@
+import {tankView} from './tank.mjs'
 import {concrete,makeSteel} from './steel.mjs'
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
@@ -12,8 +13,8 @@ scene.background=new T.Color(0x182126)
 scene.fog=new T.FogExp2(0x182126,.016)
 const camera=new T.PerspectiveCamera(40,1,.1,130)
 const orbit=new OrbitControls(camera,canvas)
-orbit.target.set(0,4.6,0)
-camera.position.set(10,10,19)
+orbit.target.set(3,4.1,2)
+camera.position.set(9,12,29)
 orbit.minDistance=4
 orbit.maxDistance=48
 orbit.maxPolarAngle=1.53
@@ -64,22 +65,46 @@ function sync(){
    scene.add(m);meshes.set(p,m)
  }
 }
-const ray=new T.Raycaster()
+const ray=new T.Raycaster(),tank=tankView(scene)
+let shooting=true,count=0
+function mode(on){
+ shooting=on
+ $('#mode').setAttribute('aria-pressed',on)
+ $('#mode').textContent=on?'Режим · танк':'Режим · вручную'
+ out.textContent=on?'Щёлкните по месту попадания.':'Щелчок повреждает деталь. Повторный дробит колонну.'
+}
+$('#mode').onclick=()=>mode(!shooting)
+function fire(point){
+ if(range.shot.flight)return
+ tank.reset()
+ range.shot.launch(tank.fire(point),point.toArray())
+ setPause(false);count++
+ out.textContent='Выстрел '+count+' · снаряд в полёте'
+}
+$('#demo').onclick=()=>{
+ range=createRange(null,42);tank.reset();sync();orbit.reset();elapsed=0
+ speed=.25;$('#slow').setAttribute('aria-pressed',true)
+ mode(true);count=0
+ fire(new T.Vector3(0,3.15,3.1))
+}
 function pick(e){
  const rect=canvas.getBoundingClientRect()
  ray.setFromCamera({x:2*(e.clientX-rect.left)/rect.width-1,y:1-2*(e.clientY-rect.top)/rect.height},camera)
- return ray.intersectObjects([...meshes.values()],false)[0]?.object.userData.part
+ return ray.intersectObjects([...meshes.values()],false)[0]
 }
 let start
 canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
 canvas.addEventListener('pointermove',e=>{
- hover=e.buttons?null:pick(e)
- canvas.style.cursor=hover&&hover.piece===undefined?'pointer':'grab'
+ hover=e.buttons?null:pick(e)?.object.userData.part
+ canvas.style.cursor=hover?(shooting?'crosshair':'pointer'):'grab'
 })
 canvas.addEventListener('pointerleave',()=>hover=null)
 canvas.addEventListener('click',e=>{
  if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
- const p=pick(e)
+ const hit=pick(e)
+ if(!hit||range.shot.flight)return
+ if(shooting){fire(hit.point);hover=null;return}
+ const p=hit.object.userData.part
  if(!p||p.piece!==undefined)return
  range.breakPart(p);hover=null;sync()
  const status=p.tile?'Повреждён участок плиты':p.fragment?'Колонна раздроблена':'Колонна расколота. Нажмите на любой её блок ещё раз'
@@ -95,10 +120,11 @@ $('#slow').onclick=e=>{
 }
 $('#pause').onclick=()=>setPause(!paused)
 $('#reset').onclick=()=>{
- range=createRange();sync();orbit.reset();setPause(false);out.textContent='Создан новый каркас с другим рисунком разломов'
+ range=createRange();tank.reset();count=0;sync();orbit.reset();setPause(false);out.textContent='Создан новый каркас с другим рисунком разломов'
 }
 const key='fracture.range.v5'
 $('#save').onclick=()=>{
+ if(range.shot.flight){out.textContent='Дождитесь попадания перед сохранением';return}
  try{localStorage.setItem(key,JSON.stringify(range.save()));out.textContent='Положение и скорость всех деталей сохранены'}
  catch{out.textContent='Хранилище браузера недоступно'}
 }
@@ -106,7 +132,7 @@ $('#load').onclick=()=>{
  try{
    const data=JSON.parse(localStorage.getItem(key))
    if(!Array.isArray(data?.parts)||!Number.isInteger(data.seed)||!Array.isArray(data.states))throw Error()
-   range=createRange(data);sync();setPause(true);out.textContent='Сцена загружена на паузе'
+   range=createRange(data);tank.reset();count=0;sync();setPause(true);out.textContent='Сцена загружена на паузе'
  }catch{out.textContent='Нет доступного сохранения версии 0.5'}
 }
 new ResizeObserver(()=>{
@@ -118,7 +144,16 @@ let last=''
 function frame(time){
  if(!paused)elapsed+=Math.min(.08,(time-prev)/1000)*speed
  prev=time
- while(elapsed>=dt){range.step();elapsed-=dt}
+ while(elapsed>=dt){
+   const event=range.step()
+   tank.update(range.shot,event,dt)
+   elapsed-=dt
+   if(event){
+     sync()
+     out.textContent=event.id===undefined?'Снаряд прошёл мимо здания':
+       'Попадание · '+(event.id%5===4?'плита':'колонна')+' · этаж '+(1+Math.floor(event.id/5))
+   }
+ }
  for(const [p,m] of meshes){
    if(p.cell!==undefined){
      const damage=range.joints.filter(j=>j.a===p||j.b===p).map(j=>j.state).join('')
@@ -140,7 +175,7 @@ function frame(time){
  updateSteel(range.parts,inspect)
  const fall=Math.max(0,...range.parts.map(p=>-p.body.velocity.y))
  const html='<div>Скорость падения · макс.<b>'+fall.toFixed(1).replace('.',',')+' м/с</b></div>'+
-   '<div>Пик энергии удара<b>'+range.stats.peak.toFixed(1).replace('.',',')+' кДж</b></div>'+
+   '<div>Пик контакта обломков<b>'+range.stats.peak.toFixed(1).replace('.',',')+' кДж</b></div>'+
    [2,1,0].map(f=>{
    const plate=range.parts.filter(p=>p.id===f*5+4)
    const height=plate.reduce((sum,p)=>sum+p.tile.area*p.body.position.y,0)/(8.4*6.4)

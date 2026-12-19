@@ -1,3 +1,4 @@
+import {createShot} from './shot.mjs'
 import {chipShape} from './chip.mjs'
 import {layout,hull} from './fracture.mjs'
 import {World,Body,Box,Vec3,LockConstraint} from 'cannon-es'
@@ -143,7 +144,9 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
    return {seed,peak:stats.peak,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,chip,piece,fragment,body:b})=>({id,size,cell,chip,piece,fragment,position:b.position.toArray(),
      rotation:b.quaternion.toArray(),v:b.velocity.toArray(),w:b.angularVelocity.toArray()}))}
  }
+ const shot=createShot(world,parts,joints,breakPart,change,dt)
  function step(){
+   const event=shot.tick()
    impacts.clear()
    // Only loose debris resting directly on the fixed ground may sleep.
    // A moving floor can lose its supports even if the debris itself is still.
@@ -164,6 +167,7 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
      if(!j.state && (bend>.024||gap>.045||(shock>6&&bend>.009)))change(j,1)
      else if(j.state===1 && (gap>.115||bend>.28||(shock>18&&bend>.12)))change(j,2)
    }
+   return event
  }
- return {parts,joints,stats,breakPart,save,step}
+ return {parts,joints,stats,breakPart,save,step,shot}
 }
