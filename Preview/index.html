@@ -8,71 +8,26 @@
 main{max-width:1160px;margin:auto;padding:4vw}header,footer{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
 header,small,footer{font:13px monospace;letter-spacing:1px;color:#b9c9cb}header{padding-bottom:20px;border-bottom:1px solid #384247}
 b{color:#fdc269}section{display:grid;grid-template-columns:1.45fr 1fr;align-items:center;gap:4vw;margin:24px 0}
-svg{display:block;width:100%;background:#182126;border:1px solid #384247}h1{font-size:clamp(30px,4vw,52px);line-height:1.08;margin:15px 0;letter-spacing:-1px}
+canvas{display:block;width:100%;background:#182126;border:1px solid #384247}h1{font-size:clamp(30px,4vw,52px);line-height:1.08;margin:15px 0;letter-spacing:-1px}
 p{color:#b9c9cb}button{background:#27353a;color:inherit;border:1px solid #415358;padding:11px 14px;font:inherit;cursor:pointer}button:hover,button:focus{color:#fdc269}
 #rows div{padding:10px 0;border-top:1px solid #384247;display:flex;justify-content:space-between}
 #rows{margin:24px 0}g[role]{cursor:pointer}g[role]:hover polygon,g[role]:focus polygon{fill:#ffb140}
 output{display:block;min-height:50px;color:#fdc269;margin-top:12px}footer{border-top:1px solid #384247;padding-top:18px}a{color:inherit}
-@media(max-width:720px){section{grid-template-columns:1fr}svg{max-height:52vh}}
+@media(max-width:720px){section{grid-template-columns:1fr}canvas{max-height:52vh}}
+canvas{touch-action:none;aspect-ratio:1/1;cursor:grab}
+button{margin:2px 0}button[aria-pressed=true]{background:#fdc269;color:#101619}
+@media(max-width:720px){canvas{aspect-ratio:1.25;max-height:none}}
 </style>
 <main>
-<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.1.0</span></header>
+<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.2.0</span></header>
 <section>
-<svg viewBox="0 0 540 560" aria-label="Интерактивный каркас"></svg>
-<article><small>ТЕСТ КОНСТРУКЦИИ</small><h1>Предел опоры</h1>
-<p>Уберите три колонны одного этажа. Если осталось меньше двух опор, плита и всё над ней исчезнет со схемы. Можно выбрать и саму плиту.</p>
+<canvas aria-label="Полигон с трёхэтажным каркасом"></canvas>
+<article><small>ФИЗИКА ТВЁРДЫХ ТЕЛ</small><h1>Предел опоры</h1>
+<p>Щёлкните по двум соседним колоннам нижнего этажа. Следите за наклоном плит и ударом о землю.</p>
 <div id="rows"></div>
-<button id="reset">Сбросить</button> <button id="save">Сохранить</button> <button id="load">Загрузить</button>
-<output aria-live="polite"></output></article>
-</section><footer>УСЛОВНАЯ МОДЕЛЬ · БЕЗ ФИЗИКИ UE5 <a href="../Docs/Concept.png">Открыть концепт района ↗</a></footer></main>
-<script src="model.js"></script>
-<script>
-const svg=document.querySelector('svg'),rows=document.querySelector('#rows'),out=document.querySelector('output')
-let mask=0
-const point=(x,y,z)=>[270+1.08*x-.8*y,413+.16*x+.21*y-z]
-const poly=(pts,c)=>'<polygon points="'+pts.map(p=>point(...p).join(',')).join(' ')+'" fill="'+c+'" stroke="#101619" stroke-width="1.4"/>'
-function box(i,x,y,z,w,d,h){
- if(mask&(1<<i))return ''
- const a=x+w,b=y+d,t=z+h,s=i%5===4
- return '<g role="button" tabindex="0" data-id="'+i+'" aria-label="Этаж '+(1+Math.floor(i/5))+', '+(s?'плита':'колонна '+(i%5+1))+'">'+
- poly([[a,y,z],[a,b,z],[a,b,t],[a,y,t]],s?'#546970':'#986634')+
- poly([[x,b,z],[a,b,z],[a,b,t],[x,b,t]],s?'#81959c':'#df9b52')+
- poly([[x,y,t],[a,y,t],[a,b,t],[x,b,t]],s?'#c4d3d4':'#ffd088')+'</g>'
-}
-function draw(){
- let html='',info=''
- for(let i=-420;i<=420;i+=30)for(const flip of [0,1]){
- const ends=[-500,500].map(j=>point(flip?j:i,flip?i:j,0))
- html+='<path d="M'+ends.join(' L')+'" stroke="#253338"/>'
- }
- html+=poly([[-134,-105,0],[134,-105,0],[134,105,0],[-134,105,0]],'#39494f')
- for(let f=0;f<3;f++){
- let n=0
- for(let j=0;j<4;j++){
- const id=f*5+j
- if(!(mask&(1<<id)))n++
- html+=box(id,j&1?90:-110,j&2?64:-84,f*105,20,20,94)
- }
- html+=box(f*5+4,-120,-93,f*105+94,240,186,11)
- info='<div>Этаж '+(f+1)+'<b>'+((mask&(1<<(f*5+4)))?'Плита утрачена':n+' / 4 опоры')+'</b></div>'+info
- }
- svg.innerHTML=html;rows.innerHTML=info
-}
-function removePart(e){
- const el=e.target.closest('g[data-id]');if(!el)return
- const direct=mask|(1<<Number(el.dataset.id))
- mask=resolveDamage(direct);out.textContent=mask===direct?'Элемент удалён':'Конструкция потеряла устойчивость';draw()
-}
-svg.onclick=removePart
-svg.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();removePart(e)}}
-document.querySelector('#reset').onclick=()=>{mask=0;draw();out.textContent='Каркас восстановлен'}
-const key='fracture.range.v1'
-document.querySelector('#save').onclick=()=>{try{localStorage.setItem(key,String(mask));out.textContent='Сохранено в браузере'}catch{out.textContent='Хранилище недоступно'}}
-document.querySelector('#load').onclick=()=>{try{
- const v=localStorage.getItem(key)
- if(v===null||!Number.isInteger(+v)||+v<0||+v>32767)throw Error()
- mask=resolveDamage(+v);draw();out.textContent='Загружено'
-}catch{out.textContent='Сохранение недоступно'}}
-draw()
-</script></html>
-
+<button id="slow" aria-pressed="false">Замедлить ×4</button> <button id="pause">Пауза</button>
+<button id="reset">Заново</button><br>
+<button id="save">Сохранить</button> <button id="load">Загрузить</button>
+<output aria-live="polite">Перетаскивайте для поворота, крутите колесо для масштаба.</output></article>
+</section><footer>ГРАВИТАЦИЯ 9,81 м/с² · CANNON-ES <a href="../Docs/Concept.png">Открыть концепт района ↗</a></footer></main>
+<script src="range.js"></script></html>

@@ -8,3 +8,4 @@ DerivedDataCache/
 .vscode/
 .idea/
 Backups/
+node_modules/
