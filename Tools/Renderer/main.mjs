@@ -66,9 +66,16 @@ function sync(){
  }
 }
 const ray=new T.Raycaster(),tank=tankView(scene)
-let shooting=true,count=0
+let shooting=true,count=0,mouse=null,held=false,nextShot=0
+const reticle=$('#reticle')
+orbit.mouseButtons.RIGHT=T.MOUSE.ROTATE
+orbit.mouseButtons.MIDDLE=T.MOUSE.PAN
+function clearAim(){
+ mouse=null;held=false;hover=null;reticle.hidden=true
+ canvas.style.cursor='grab'
+}
 function mode(on){
- shooting=on
+ clearAim();shooting=on
  $('#mode').setAttribute('aria-pressed',on)
  $('#mode').textContent=on?'Режим · танк':'Режим · вручную'
  out.textContent=on?'Щёлкните по месту попадания.':'Щелчок повреждает деталь. Повторный дробит колонну.'
@@ -78,7 +85,7 @@ function fire(point){
  if(range.shot.flight)return
  tank.reset()
  range.shot.launch(tank.fire(point),point.toArray())
- setPause(false);count++
+ setPause(false);count++;nextShot=performance.now()+950
  out.textContent='Выстрел '+count+' · снаряд в полёте'
 }
 $('#demo').onclick=()=>{
@@ -93,17 +100,52 @@ function pick(e){
  return ray.intersectObjects([...meshes.values()],false)[0]
 }
 let start
-canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
+const floorPlane=new T.Plane(new T.Vector3(0,1,0),0)
+function aimAtMouse(){
+ const rect=canvas.getBoundingClientRect()
+ const x=mouse.clientX-rect.left,y=mouse.clientY-rect.top
+ if(x<0||x>rect.width||y<0||y>rect.height){clearAim();return}
+ const hit=pick(mouse)
+ hover=hit?.object.userData.part
+ const point=hit?.point??ray.ray.intersectPlane(floorPlane,new T.Vector3())
+ reticle.style.left=x+'px';reticle.style.top=y+'px'
+ reticle.hidden=false;reticle.dataset.hit=!!hit;reticle.dataset.busy=!!range.shot.flight
+ canvas.style.cursor='none'
+ if(!point||point.length()>75)return
+ tank.aim(point)
+ return point
+}
+canvas.addEventListener('pointerdown',e=>{
+ start=[e.clientX,e.clientY]
+ if(e.button!==0){clearAim();return}
+ if(!shooting||e.pointerType==='touch')return
+ // Keep the left mouse button out of OrbitControls while firing.
+ e.stopImmediatePropagation()
+ mouse=e;held=true
+ const point=aimAtMouse()
+ if(point)fire(point)
+},true)
 canvas.addEventListener('pointermove',e=>{
- hover=e.buttons?null:pick(e)?.object.userData.part
- canvas.style.cursor=hover?(shooting?'crosshair':'pointer'):'grab'
+ if(e.pointerType==='touch')return
+ if(!shooting){
+   hover=e.buttons?null:pick(e)?.object.userData.part
+   canvas.style.cursor=hover&&hover.piece===undefined?'pointer':'grab'
+   return
+ }
+ if(e.buttons&6){clearAim();return}
+ if(!(e.buttons&1))held=false
+ mouse=e
 })
-canvas.addEventListener('pointerleave',()=>hover=null)
+window.addEventListener('pointerup',()=>held=false)
+for(const event of ['pointercancel','pointerleave'])canvas.addEventListener(event,clearAim)
+window.addEventListener('blur',clearAim)
+document.addEventListener('visibilitychange',clearAim)
 canvas.addEventListener('click',e=>{
  if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
+ if(shooting&&e.pointerType!=='touch')return
  const hit=pick(e)
  if(!hit||range.shot.flight)return
- if(shooting){fire(hit.point);hover=null;return}
+ if(shooting){fire(hit.point);return}
  const p=hit.object.userData.part
  if(!p||p.piece!==undefined)return
  range.breakPart(p);hover=null;sync()
@@ -150,8 +192,8 @@ function frame(time){
    elapsed-=dt
    if(event){
      sync()
-     out.textContent=event.id===undefined?'Снаряд прошёл мимо здания':
-       'Попадание · '+(event.id%5===4?'плита':'колонна')+' · этаж '+(1+Math.floor(event.id/5))
+     out.textContent='Выстрел '+count+' · '+(event.id===undefined?'Мимо здания':
+       'Попадание · '+(event.id%5===4?'плита':'колонна')+' · этаж '+(1+Math.floor(event.id/5)))
    }
  }
  for(const [p,m] of meshes){
@@ -171,6 +213,11 @@ function frame(time){
    }
    m.position.copy(p.body.position);m.quaternion.copy(p.body.quaternion)
    m.material.emissive.setHex(hover&&p.id===hover.id&&p.fragment&&p.piece===undefined||p===hover&&p.piece===undefined?0x785311:0)
+ }
+ if(shooting&&mouse){
+   scene.updateMatrixWorld()
+   const point=aimAtMouse()
+   if(held&&point&&!paused&&time>=nextShot&&!range.shot.flight)fire(point)
  }
  updateSteel(range.parts,inspect)
  const fall=Math.max(0,...range.parts.map(p=>-p.body.velocity.y))

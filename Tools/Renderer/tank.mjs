@@ -37,8 +37,8 @@ export function tankView(scene){
  function aim(point){
    const d=point.clone().sub(yaw.position).normalize()
    yaw.rotation.y=Math.atan2(d.x,d.z);gun.rotation.x=-Math.asin(d.y)
-   gun.position.z=0
-   return yaw.position.clone().addScaledVector(d,3.86)
+
+   return yaw.position.clone().addScaledVector(d,Math.min(3.86,point.distanceTo(yaw.position)*.95))
  }
  aim(new T.Vector3(0,3,3))
  const tracer=new T.Mesh(new T.SphereGeometry(.108,10,8),new T.MeshBasicMaterial({color:0xffea92}))
@@ -77,5 +77,5 @@ export function tankView(scene){
    }
    dust.instanceMatrix.needsUpdate=true
  }
- return {fire,update,reset}
+ return {fire,update,reset,aim}
 }
