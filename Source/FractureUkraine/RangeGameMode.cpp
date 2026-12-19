@@ -17,29 +17,6 @@
 #include "Misc/Parse.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace
-{
-    constexpr int32 Floors = 3;
-    constexpr int32 Width = 5; // Four corner posts followed by one slab.
-    constexpr int32 All = (1 << (Floors * Width)) - 1;
-    const FString FractureRangeSaveSlot(TEXT("FractureRange_v1"));
-
-    int32 Resolve(int32 Mask)
-    {
-        for (int32 Base = 0; Base < Floors * Width; Base += Width)
-        {
-            int32 Supports = 0;
-            for (int32 I = Base; I < Base + 4; ++I)
-                if (!(Mask & (1 << I))) ++Supports;
-
-            // Losing a slab detaches everything above it, including the next posts.
-            if (Supports < 2 || (Mask & (1 << (Base + 4))))
-                return Mask | (All & ~((1 << (Base + 4)) - 1));
-        }
-        return Mask;
-    }
-}
-
 ARangeGameMode::ARangeGameMode()
 {
     PrimaryActorTick.bCanEverTick = true;
@@ -69,147 +46,93 @@ void ARangeGameMode::BeginPlay()
     BuildYard();
     Box(FVector(0,0,-55), FVector(50000,50000,100))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x464f55));
     Box(FVector(0,0,-2.5),FVector(1800,1600,5))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x858888));
-    Rebuild(0);
-    if (FParse::Param(FCommandLine::Get(),TEXT("RangeCapture"))) CaptureTime=0;
+    BuildTank();
+    Rebuild(42);
+    Capture=FParse::Param(FCommandLine::Get(),TEXT("RangeCapture"));
+    if(Capture||FParse::Param(FCommandLine::Get(),TEXT("RangeSmokeTest")))TestTime=0;
     ResetView();
-    UE_LOG(LogTemp, Display, TEXT("Fracture range ready: %d parts"), Parts.Num());
-    if (FParse::Param(FCommandLine::Get(), TEXT("RangeSmokeTest")))
-        TestTime = 0.f;
+    if(auto* PC=GetWorld()->GetFirstPlayerController()){
+        PC->SetShowMouseCursor(true);
+        PC->CurrentMouseCursor=EMouseCursor::Crosshairs;
+        PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+        PC->SetIgnoreLookInput(true);
+    }
+    UE_LOG(LogTemp,Display,TEXT("Fracture range ready: %d parts"),Pieces.Num());
 }
-
 void ARangeGameMode::ResetView()
 {
-    if (auto* PC = GetWorld()->GetFirstPlayerController())
-    {
-        if (APawn* Pawn = PC->GetPawn())
-            Pawn->SetActorLocation(FVector(-930,-1320,820));
-        PC->SetControlRotation(FRotator(-12,54.8,0));
+    if(auto* PC=GetWorld()->GetFirstPlayerController()){
+        if(APawn* Pawn=PC->GetPawn())Pawn->SetActorLocation({-2050,-1140,1040});
+        PC->SetControlRotation(FRotator(-17,38,0));
     }
-}
-
-void ARangeGameMode::Rebuild(int32 Mask)
-{
-    for (auto& Part : Parts)
-        if (IsValid(Part.Get())) Part->Destroy();
-    Parts.Reset();
-    Removed = Resolve(Mask);
-    for (int32 Level = 0; Level < Floors; ++Level)
-    {
-        const double Z = Level * 330.0;
-        for (int32 I = 0; I < Width; ++I)
-        {
-            const bool Slab = I == 4;
-            const FVector Position = Slab ? FVector(0,0,Z+315) :
-                FVector(I & 1 ? 370 : -370, I & 2 ? 270 : -270, Z+150);
-            const FVector Size = Slab ? FVector(840,640,30) : FVector(60,60,300);
-            auto* Piece = (Removed & (1 << Parts.Num())) ? nullptr : Box(Position,Size);
-            if (Piece) Piece->GetStaticMeshComponent()->SetMaterial(0,Paint(Slab ? 0xd3d1c5 : 0xd58a41));
-            if (Piece && !Slab)
-            {
-                // Paint bands follow the post when it becomes a rigid body.
-                for(int Band=0; Band<3; ++Band)
-                {
-                    auto* Trim=NewObject<UStaticMeshComponent>(Piece);
-                    Trim->SetMobility(EComponentMobility::Movable);
-                    Trim->SetStaticMesh(Cube);
-                    Trim->SetMaterial(0,Paint(Band==1 ? 0xffb226 : 0x32373a));
-                    Trim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                    Trim->SetupAttachment(Piece->GetRootComponent());
-                    Trim->SetRelativeLocation(FVector(0,0,-38+Band*4));
-                    Trim->SetRelativeScale3D(FVector(1.02,1.02,.04));
-                    Trim->RegisterComponent();
-                }
-            }
-            Parts.Add(Piece);
-        }
-    }
-}
-
-void ARangeGameMode::RemovePart(int32 Index)
-{
-    const int32 Before = Removed;
-    Removed = Resolve(Removed | (1 << Index));
-    Parts[Index]->Destroy();
-    Parts[Index] = nullptr;
-    for (int32 I = 0; I < Parts.Num(); ++I)
-    {
-        if (((Before ^ Removed) & (1 << I)) && Parts[I])
-        {
-            auto* Mesh = Parts[I]->GetStaticMeshComponent();
-            Mesh->SetSimulatePhysics(true);
-            Mesh->WakeAllRigidBodies();
-        }
-    }
-}
-
-void ARangeGameMode::Display(const FString& Message)
-{
-    if (GEngine) GEngine->AddOnScreenDebugMessage(21, 3.f, FColor::Yellow, Message);
 }
 
 void ARangeGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (CaptureTime >= 0.f)
-    {
+    auto* PC=GetWorld()->GetFirstPlayerController();
+    if(!PC||!Tracer)return;
+    AdvanceShot(DeltaSeconds);
+    const FVector DemoPoint(-420,0,315);
+    auto Demo=[&](float Old,float Now){
+        if(Old<2&&Now>=2)Fire(DemoPoint);
+        if(Old<4.7f&&Now>=4.7f)Fire({-370,270,150});
+        if(Old<6&&Now>=6)Fire({-370,-270,150});
+    };
+    if(TestTime>=0){
+        const float Old=TestTime;
+        TestTime+=FMath::Min(.05f,DeltaSeconds);
         ResetView();
-        const float Previous = CaptureTime;
-        CaptureTime += FMath::Min(DeltaSeconds,.05f);
-        if (Previous < 3 && CaptureTime >= 3)
-            FScreenshotRequest::RequestScreenshot(TEXT("RangePreview.png"),true,false);
-        if (CaptureTime > 5) FPlatformMisc::RequestExit(false);
-    }
-    if (TestTime >= 0.f)
-    {
-        TestTime += DeltaSeconds;
-        if (!Removed && TestTime > .25f)
-        {
-            RemovePart(0);
-            RemovePart(1);
-            RemovePart(2);
-        }
-        if (TestTime > 2.f)
-        {
-            const double Z = Parts.Last()->GetActorLocation().Z;
-            const bool bPassed = Cube && Parts.Num() == 15 && Z < 900.0 && Z > 0.0;
-            UE_LOG(LogTemp, Display, TEXT("RangeSmokeTest %s roof Z=%.1f cm (start 975)"), bPassed ? TEXT("PASS") : TEXT("FAIL"), Z);
-            TestTime = -1.f;
-            FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
+        if(Capture&&Old<1.3f&&TestTime>=1.3f)
+            FScreenshotRequest::RequestScreenshot(TEXT("TankReady.png"),true,false);
+        Demo(Old,TestTime);
+        if(Capture&&Old<4&&TestTime>=4)
+            FScreenshotRequest::RequestScreenshot(TEXT("TankImpact.png"),true,false);
+
+
+        if(Capture&&Old<9&&TestTime>=9)
+            FScreenshotRequest::RequestScreenshot(TEXT("TankCollapse.png"),true,false);
+        if(TestTime>10){
+            int Fallen=0;
+            for(const auto& P:Pieces)if(P.Level==2&&P.Post<0&&P.Mesh->GetComponentLocation().Z<900)Fallen++;
+            const bool Pass=Fallen>0&&Debris.Num()==48;
+            UE_LOG(LogTemp,Display,TEXT("RangeSmokeTest %s pieces=%d debris=%d roof fallen=%d"),Pass?TEXT("PASS"):TEXT("FAIL"),Pieces.Num(),Debris.Num(),Fallen);
+            FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
+            TestTime=-1;
         }
         return;
     }
-    auto* PC = GetWorld()->GetFirstPlayerController();
-    if (!PC) return;
-    if (PC->WasInputKeyJustPressed(EKeys::Home)) ResetView();
-    if (PC->WasInputKeyJustPressed(EKeys::R)) Rebuild(0);
-    if (PC->WasInputKeyJustPressed(EKeys::K))
-    {
-        auto* Save = NewObject<URangeSave>();
-        Save->Removed = Removed;
-        Display(UGameplayStatics::SaveGameToSlot(Save, FractureRangeSaveSlot, 0) ? TEXT("Saved") : TEXT("Save failed"));
+    if(PC->WasInputKeyJustPressed(EKeys::Home))ResetView();
+    if(PC->WasInputKeyJustPressed(EKeys::R))Rebuild(FMath::Rand());
+    if(PC->WasInputKeyJustPressed(EKeys::K))SaveState();
+    if(PC->WasInputKeyJustPressed(EKeys::L))LoadState();
+    if(PC->WasInputKeyJustPressed(EKeys::M))Manual=!Manual;
+    if(PC->WasInputKeyJustPressed(EKeys::T))UGameplayStatics::SetGlobalTimeDilation(this,UGameplayStatics::GetGlobalTimeDilation(this)<.9f?1.f:.25f);
+    if(PC->WasInputKeyJustPressed(EKeys::F)){
+        Rebuild(42);ResetView();Manual=false;DemoTime=1.65f;
+        Status=TEXT("Демонстрация · три выстрела");
     }
-    if (PC->WasInputKeyJustPressed(EKeys::L))
-    {
-        auto* Save = Cast<URangeSave>(UGameplayStatics::LoadGameFromSlot(FractureRangeSaveSlot,0));
-        if (Save && Save->Removed >= 0 && Save->Removed <= All)
-        {
-            Rebuild(Save->Removed);
-            Display(TEXT("Loaded"));
-        }
-        else Display(TEXT("No valid save"));
+    if(DemoTime>=0){
+        const float Old=DemoTime;
+        DemoTime+=FMath::Min(.05f,DeltaSeconds);
+        Demo(Old,DemoTime);
+        if(DemoTime>=6.1f)DemoTime=-1;
+        return;
     }
-    if (!PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) return;
-    FVector Eye;
-    FRotator Aim;
-    PC->GetPlayerViewPoint(Eye,Aim);
+    const bool Turn=PC->IsInputKeyDown(EKeys::RightMouseButton);
+    if(Turn!=Looking){
+        Looking=Turn;
+        PC->SetShowMouseCursor(!Turn);
+        if(Turn){PC->ResetIgnoreLookInput();PC->SetInputMode(FInputModeGameOnly());}
+        else{PC->SetIgnoreLookInput(true);PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));}
+    }
+    if(Looking||Flying)return;
     FHitResult Hit;
-    FCollisionQueryParams Query;
-    Query.AddIgnoredActor(PC->GetPawn());
-    if (GetWorld()->LineTraceSingleByChannel(Hit,Eye,Eye + Aim.Vector()*10000, ECC_Visibility, Query))
-        for (int32 I = 0; I < Parts.Num(); ++I)
-            if (Parts[I] && Parts[I].Get() == Hit.GetActor() && !(Removed & (1 << I)))
-            {
-                RemovePart(I);
-                break;
-            }
+    if(!PC->GetHitResultUnderCursorByChannel(UEngineTypes::ConvertToTraceType(ECC_Visibility),false,Hit))return;
+    if(!Manual){
+        AimAt(Hit.ImpactPoint);
+        if(PC->IsInputKeyDown(EKeys::LeftMouseButton)||PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))Fire(Hit.ImpactPoint);
+    }else if(PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)){
+        Impact(Hit.GetComponent(),Hit.ImpactPoint,FVector::ZeroVector);
+    }
 }

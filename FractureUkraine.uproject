@@ -3,5 +3,6 @@
   "EngineAssociation": "5.9",
   "Category": "Games",
   "Description": "Fracture Ukraine - structural test range",
+  "Plugins": [{"Name":"ProceduralMeshComponent","Enabled":true}],
   "Modules": [{"Name":"FractureUkraine","Type":"Runtime","LoadingPhase":"Default"}]
 }
