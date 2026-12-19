@@ -1,25 +1,51 @@
+import {chipShape} from './chip.mjs'
 import {layout,hull} from './fracture.mjs'
 import {World,Body,Box,Vec3,LockConstraint} from 'cannon-es'
-export const dt=1/120
+export const dt=1/120,gravity=9.81,density=2.4 // metres, seconds, tonnes, kN
+// Effective mass at a contact includes the freedom to rotate around the centre.
+function inverseMassAt(body,r,n){
+ const lever=r.cross(n)
+ return body.invMass+lever.dot(body.invInertiaWorld.vmult(lever))
+}
+export function impactEnergy(contact){
+ const speed=Math.max(0,contact.getImpactVelocityAlongNormal())
+ const {bi,bj,ri,rj,ni}=contact
+ const inverse=inverseMassAt(bi,ri,ni)+inverseMassAt(bj,rj,ni)
+ return inverse ? .5*speed*speed/inverse : 0
+}
 export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*4294967296)){
- const world=new World({gravity:new Vec3(0,-9.81,0),allowSleep:true})
+ const stats={peak:saved?.peak??0},impacts=new Map()
+ const world=new World({gravity:new Vec3(0,-gravity,0),allowSleep:true})
  world.solver.iterations=24
  world.defaultContactMaterial.friction=.65
  world.defaultContactMaterial.restitution=.02
  world.addBody(new Body({shape:new Box(new Vec3(100,.5,100)),position:new Vec3(0,-.5,0)}))
  const parts=[], joints=[], plans=new Map([4,9,14].map(id=>[id,layout(seed,id)]))
- function add(id,size,position,fragment=false,cell){
+ function add(id,size,position,fragment=false,cell,chip){
    const tile=plans.get(id)?.[cell],volume=tile?tile.area*.3:size.reduce((a,b)=>a*b)
-   const body=new Body({mass:volume*2.4,shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
-     position:new Vec3(...position),sleepSpeedLimit:.12,sleepTimeLimit:1,angularDamping:.18})
+   const body=new Body({linearDamping:0,mass:volume*density,shape:fragment?chipShape(chip).shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
+     position:new Vec3(...position),sleepSpeedLimit:.12,sleepTimeLimit:1,angularDamping:.015})
    world.addBody(body)
-   const part={id,size,body,fragment,cell,tile}
+   const part={id,size,body,fragment,cell,chip,tile}
+   body.addEventListener('collide',({contact})=>{
+     const energy=impactEnergy(contact)
+     stats.peak=Math.max(stats.peak,energy)
+     if(!tile||energy<1)return
+     const r=contact.bi===body?contact.ri:contact.rj
+     const point=body.vectorToLocalFrame(r)
+     for(const e of tile.edges){
+       if(!e.joint||e.joint.state===2)continue
+       const d=Math.hypot(point.x+tile.x-e.mx,point.z+tile.z-e.mz)
+       const local=energy/(1+d*d)
+       impacts.set(e.joint,Math.max(impacts.get(e.joint)||0,local))
+     }
+   })
    parts.push(part)
    return part
  }
  if(saved){
    for(const p of saved.parts){
-     const item=add(p.id,p.size,p.position,p.fragment,p.cell), body=item.body
+     const item=add(p.id,p.size,p.position,p.fragment,p.cell,p.chip), body=item.body
      body.quaternion.set(...p.rotation)
      body.velocity.set(...p.v)
      body.angularVelocity.set(...p.w)
@@ -71,35 +97,32 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
    }
  }
  if(saved&&saved.states.length!==joints.length)throw Error('Invalid joint count')
- parts.forEach((p,i)=>{if(!saved||saved.parts[i].sleep)p.body.sleep()})
+ parts.forEach((p,i)=>{if(saved?.parts[i].sleep)p.body.sleep()})
  function breakPart(p){
    if(!p||p.fragment||!parts.includes(p))return
    const {body:b,id}=p
    if(p.cell!==undefined){
      for(const j of joints)if((j.a===p||j.b===p)&&j.state<2)change(j,j.state+1)
-     b.velocity.y-=1.4
+
    }else{
      world.removeBody(b)
      parts.splice(parts.indexOf(p),1)
      for(let y=0;y<4;y++){
-       const side=y%2?1:-1
-       const pos=b.pointToWorldFrame(new Vec3(side*.45,(y-1.5)*.75,0))
-       const chip=add(id,[.5,.62,.5],pos.toArray(),true).body
+       const pos=b.pointToWorldFrame(chipShape(y).offset)
+       const chip=add(id,[.6,.75,.6],pos.toArray(),true,undefined,y).body
        chip.quaternion.copy(b.quaternion)
        b.getVelocityAtWorldPoint(pos,chip.velocity)
        chip.angularVelocity.copy(b.angularVelocity)
-       chip.velocity.x+=side*1.6
-       chip.velocity.z+=Math.sign(pos.z)*2.1
-       chip.angularVelocity.x=side*2
      }
    }
    parts.forEach(p=>p.body.wakeUp())
  }
  function save(){
-   return {seed,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,fragment,body:b})=>({id,size,cell,fragment,position:b.position.toArray(),
+   return {seed,peak:stats.peak,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,chip,fragment,body:b})=>({id,size,cell,chip,fragment,position:b.position.toArray(),
      rotation:b.quaternion.toArray(),v:b.velocity.toArray(),w:b.angularVelocity.toArray(),sleep:b.sleepState===Body.SLEEPING}))}
  }
  function step(){
+   impacts.clear()
    world.step(dt)
    for(const j of joints){
      if(j.state===2)continue
@@ -107,13 +130,12 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
      const gap=a.pointToWorldFrame(c.pivotA).distanceTo(b.pointToWorldFrame(c.pivotB))
      const bend=a.vectorToWorldFrame(Vec3.UNIT_Y).distanceTo(b.vectorToWorldFrame(Vec3.UNIT_Y))
      j.bend=bend;j.gap=gap
-     if(!j.state && (bend>.024||gap>.045))change(j,1)
-     else if(j.state===1 && (gap>.115||bend>.28))change(j,2)
+     // Gameplay thresholds: an impact assists cracking only if the seam deforms.
+     const shock=(impacts.get(j)||0)/j.strength
+     if(!j.state && (bend>.024||gap>.045||(shock>6&&bend>.009)))change(j,1)
+     else if(j.state===1 && (gap>.115||bend>.28||(shock>18&&bend>.12)))change(j,2)
    }
  }
- return {parts,joints,breakPart,save,step}
+ return {parts,joints,stats,breakPart,save,step}
 }
-
-
-
 

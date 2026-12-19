@@ -41,16 +41,24 @@ $('#steel').onclick=e=>{
  e.target.setAttribute('aria-pressed',inspect)
 }
 let range=createRange(),paused=false,speed=1,elapsed=0,prev=performance.now(),hover=null
+function chipGeometry(body){
+ const {vertices,faces}=body.shapes[0]
+ const geo=new T.BufferGeometry().setFromPoints(vertices)
+ geo.setIndex(faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]))
+ const flat=geo.toNonIndexed()
+ flat.computeVertexNormals()
+ return flat
+}
 function sync(){
  for(const [p,m] of meshes)if(!range.parts.includes(p)){
    scene.remove(m);if(m.geometry!==cube)m.geometry.dispose();m.material.dispose();meshes.delete(p)
  }
  for(const p of range.parts){
    if(meshes.has(p))continue
-   const m=new T.Mesh(cube,new T.MeshStandardMaterial({vertexColors:!!p.tile,color:p.id%5===4?0xb1c5cc:0xe79845}))
-   if(p.cell===undefined)m.scale.set(...p.size)
+   const m=new T.Mesh(p.fragment?chipGeometry(p.body):cube,new T.MeshStandardMaterial({vertexColors:!!p.tile,color:p.id%5===4?0xb1c5cc:0xe79845}))
+   if(!p.tile&&!p.fragment)m.scale.set(...p.size)
    m.castShadow=m.receiveShadow=true
-   if(p.cell===undefined)m.add(new T.LineSegments(edges,line))
+   if(!p.tile&&!p.fragment)m.add(new T.LineSegments(edges,line))
    m.userData.part=p
    scene.add(m);meshes.set(p,m)
  }
@@ -86,7 +94,7 @@ $('#pause').onclick=()=>setPause(!paused)
 $('#reset').onclick=()=>{
  range=createRange();sync();orbit.reset();setPause(false);out.textContent='Создан новый каркас с другим рисунком разломов'
 }
-const key='fracture.range.v4'
+const key='fracture.range.v5'
 $('#save').onclick=()=>{
  try{localStorage.setItem(key,JSON.stringify(range.save()));out.textContent='Положение и скорость всех деталей сохранены'}
  catch{out.textContent='Хранилище браузера недоступно'}
@@ -96,7 +104,7 @@ $('#load').onclick=()=>{
    const data=JSON.parse(localStorage.getItem(key))
    if(!Array.isArray(data?.parts)||!Number.isInteger(data.seed)||!Array.isArray(data.states))throw Error()
    range=createRange(data);sync();setPause(true);out.textContent='Сцена загружена на паузе'
- }catch{out.textContent='Нет доступного сохранения версии 0.4'}
+ }catch{out.textContent='Нет доступного сохранения версии 0.5'}
 }
 new ResizeObserver(()=>{
  const w=canvas.clientWidth,h=canvas.clientHeight
@@ -127,7 +135,10 @@ function frame(time){
    m.material.emissive.setHex(p===hover&&!p.fragment?0x785311:0)
  }
  updateSteel(range.parts,inspect)
- const html=[2,1,0].map(f=>{
+ const fall=Math.max(0,...range.parts.map(p=>-p.body.velocity.y))
+ const html='<div>Скорость падения · макс.<b>'+fall.toFixed(1).replace('.',',')+' м/с</b></div>'+
+   '<div>Пик энергии удара<b>'+range.stats.peak.toFixed(1).replace('.',',')+' кДж</b></div>'+
+   [2,1,0].map(f=>{
    const plate=range.parts.filter(p=>p.id===f*5+4)
    const height=plate.reduce((sum,p)=>sum+p.tile.area*p.body.position.y,0)/(8.4*6.4)
    const value=height.toFixed(2).replace('.',',')+' м'
@@ -141,5 +152,3 @@ function frame(time){
  requestAnimationFrame(frame)
 }
 sync();requestAnimationFrame(frame)
-
-
