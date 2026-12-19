@@ -47,7 +47,7 @@ function sync(){
  }
  for(const p of range.parts){
    if(meshes.has(p))continue
-   const m=new T.Mesh(cube,new T.MeshStandardMaterial({color:p.id%5===4?0xb1c5cc:0xe79845}))
+   const m=new T.Mesh(cube,new T.MeshStandardMaterial({vertexColors:!!p.tile,color:p.id%5===4?0xb1c5cc:0xe79845}))
    if(p.cell===undefined)m.scale.set(...p.size)
    m.castShadow=m.receiveShadow=true
    if(p.cell===undefined)m.add(new T.LineSegments(edges,line))
@@ -84,9 +84,9 @@ $('#slow').onclick=e=>{
 }
 $('#pause').onclick=()=>setPause(!paused)
 $('#reset').onclick=()=>{
- range=createRange();sync();orbit.reset();setPause(false);out.textContent='Каркас восстановлен'
+ range=createRange();sync();orbit.reset();setPause(false);out.textContent='Создан новый каркас с другим рисунком разломов'
 }
-const key='fracture.range.v3'
+const key='fracture.range.v4'
 $('#save').onclick=()=>{
  try{localStorage.setItem(key,JSON.stringify(range.save()));out.textContent='Положение и скорость всех деталей сохранены'}
  catch{out.textContent='Хранилище браузера недоступно'}
@@ -94,9 +94,9 @@ $('#save').onclick=()=>{
 $('#load').onclick=()=>{
  try{
    const data=JSON.parse(localStorage.getItem(key))
-   if(!Array.isArray(data?.parts)||data.states?.length!==36)throw Error()
+   if(!Array.isArray(data?.parts)||!Number.isInteger(data.seed)||!Array.isArray(data.states))throw Error()
    range=createRange(data);sync();setPause(true);out.textContent='Сцена загружена на паузе'
- }catch{out.textContent='Нет доступного сохранения версии 0.3'}
+ }catch{out.textContent='Нет доступного сохранения версии 0.4'}
 }
 new ResizeObserver(()=>{
  const w=canvas.clientWidth,h=canvas.clientHeight
@@ -113,7 +113,7 @@ function frame(time){
      const damage=range.joints.filter(j=>j.a===p||j.b===p).map(j=>j.state).join('')
      if(m.userData.damage!==damage){
        if(m.geometry!==cube)m.geometry.dispose()
-       m.geometry=concrete(p,range.joints)
+       m.geometry=concrete(p)
        m.userData.damage=damage
      }
      if(m.material.transparent!==inspect){
@@ -126,11 +126,11 @@ function frame(time){
    m.position.copy(p.body.position);m.quaternion.copy(p.body.quaternion)
    m.material.emissive.setHex(p===hover&&!p.fragment?0x785311:0)
  }
- updateSteel(range.joints,inspect)
+ updateSteel(range.parts,inspect)
  const html=[2,1,0].map(f=>{
-   const plate=range.parts.find(p=>p.id===f*5+4&&p.cell===4)
-   const height=plate?.body.position.y
-   const value=plate?height.toFixed(2).replace('.',',')+' м':'разбита'
+   const plate=range.parts.filter(p=>p.id===f*5+4)
+   const height=plate.reduce((sum,p)=>sum+p.tile.area*p.body.position.y,0)/(8.4*6.4)
+   const value=height.toFixed(2).replace('.',',')+' м'
    const joints=range.joints.filter(j=>j.a.id===f*5+4)
    const cracks=joints.filter(j=>j.state>0).length
    const torn=joints.filter(j=>j.state===2).length
@@ -141,4 +141,5 @@ function frame(time){
  requestAnimationFrame(frame)
 }
 sync();requestAnimationFrame(frame)
+
 
