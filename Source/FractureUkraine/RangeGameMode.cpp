@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -16,7 +18,7 @@ namespace
     constexpr int32 Floors = 3;
     constexpr int32 Width = 5; // Four corner posts followed by one slab.
     constexpr int32 All = (1 << (Floors * Width)) - 1;
-    const FString Slot(TEXT("FractureRange_v1"));
+    const FString FractureRangeSaveSlot(TEXT("FractureRange_v1"));
 
     int32 Resolve(int32 Mask)
     {
@@ -62,10 +64,13 @@ void ARangeGameMode::BeginPlay()
     Rebuild(0);
     if (auto* PC = GetWorld()->GetFirstPlayerController())
     {
-        if (auto* Pawn = PC->GetPawn())
+        if (APawn* Pawn = PC->GetPawn())
             Pawn->SetActorLocation(FVector(-1650,-1150,550));
         PC->SetControlRotation(FRotator(-3,35,0));
     }
+    UE_LOG(LogTemp, Display, TEXT("Fracture range ready: %d parts"), Parts.Num());
+    if (FParse::Param(FCommandLine::Get(), TEXT("RangeSmokeTest")))
+        TestTime = 0.f;
 }
 
 void ARangeGameMode::Rebuild(int32 Mask)
@@ -113,6 +118,25 @@ void ARangeGameMode::Display(const FString& Message)
 void ARangeGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (TestTime >= 0.f)
+    {
+        TestTime += DeltaSeconds;
+        if (!Removed && TestTime > .25f)
+        {
+            RemovePart(0);
+            RemovePart(1);
+            RemovePart(2);
+        }
+        if (TestTime > 2.f)
+        {
+            const double Z = Parts.Last()->GetActorLocation().Z;
+            const bool bPassed = Cube && Parts.Num() == 15 && Z < 900.0 && Z > 0.0;
+            UE_LOG(LogTemp, Display, TEXT("RangeSmokeTest %s roof Z=%.1f cm (start 975)"), bPassed ? TEXT("PASS") : TEXT("FAIL"), Z);
+            TestTime = -1.f;
+            FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
+        }
+        return;
+    }
     auto* PC = GetWorld()->GetFirstPlayerController();
     if (!PC) return;
     if (GEngine) GEngine->AddOnScreenDebugMessage(20, 0.15f, FColor::White,
@@ -122,11 +146,11 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     {
         auto* Save = NewObject<URangeSave>();
         Save->Removed = Removed;
-        Display(UGameplayStatics::SaveGameToSlot(Save, Slot, 0) ? TEXT("Saved") : TEXT("Save failed"));
+        Display(UGameplayStatics::SaveGameToSlot(Save, FractureRangeSaveSlot, 0) ? TEXT("Saved") : TEXT("Save failed"));
     }
     if (PC->WasInputKeyJustPressed(EKeys::L))
     {
-        auto* Save = Cast<URangeSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+        auto* Save = Cast<URangeSave>(UGameplayStatics::LoadGameFromSlot(FractureRangeSaveSlot,0));
         if (Save && Save->Removed >= 0 && Save->Removed <= All)
         {
             Rebuild(Save->Removed);

@@ -25,6 +25,7 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 private:
+    float TestTime = -1.f;
     UPROPERTY()
     TObjectPtr<UStaticMesh> Cube;
 
