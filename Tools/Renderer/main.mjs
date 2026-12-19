@@ -59,6 +59,7 @@ function sync(){
    if(!p.tile&&!p.fragment)m.scale.set(...p.size)
    m.castShadow=m.receiveShadow=true
    if(!p.tile&&!p.fragment)m.add(new T.LineSegments(edges,line))
+   m.position.copy(p.body.position);m.quaternion.copy(p.body.quaternion);m.updateMatrixWorld()
    m.userData.part=p
    scene.add(m);meshes.set(p,m)
  }
@@ -73,15 +74,16 @@ let start
 canvas.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
 canvas.addEventListener('pointermove',e=>{
  hover=e.buttons?null:pick(e)
- canvas.style.cursor=hover&&!hover.fragment?'pointer':'grab'
+ canvas.style.cursor=hover&&hover.piece===undefined?'pointer':'grab'
 })
 canvas.addEventListener('pointerleave',()=>hover=null)
 canvas.addEventListener('click',e=>{
  if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return
  const p=pick(e)
- if(!p||p.fragment)return
- range.breakPart(p);sync()
- out.textContent=paused?'Нажмите «Продолжить» для запуска физики.':(p.id%5===4?'Повреждён участок плиты':'Колонна разбита')+' · этаж '+(1+Math.floor(p.id/5))
+ if(!p||p.piece!==undefined)return
+ range.breakPart(p);hover=null;sync()
+ const status=p.tile?'Повреждён участок плиты':p.fragment?'Колонна раздроблена':'Колонна расколота. Нажмите на любой её блок ещё раз'
+ out.textContent=status+(paused?' · На паузе':'')
 })
 function setPause(on){
  paused=on;$('#pause').textContent=on?'Продолжить':'Пауза'
@@ -132,7 +134,7 @@ function frame(time){
      }
    }
    m.position.copy(p.body.position);m.quaternion.copy(p.body.quaternion)
-   m.material.emissive.setHex(p===hover&&!p.fragment?0x785311:0)
+   m.material.emissive.setHex(hover&&p.id===hover.id&&p.fragment&&p.piece===undefined||p===hover&&p.piece===undefined?0x785311:0)
  }
  updateSteel(range.parts,inspect)
  const fall=Math.max(0,...range.parts.map(p=>-p.body.velocity.y))

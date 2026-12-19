@@ -21,12 +21,13 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  world.defaultContactMaterial.restitution=.02
  world.addBody(new Body({shape:new Box(new Vec3(100,.5,100)),position:new Vec3(0,-.5,0)}))
  const parts=[], joints=[], plans=new Map([4,9,14].map(id=>[id,layout(seed,id)]))
- function add(id,size,position,fragment=false,cell,chip){
-   const tile=plans.get(id)?.[cell],volume=tile?tile.area*.3:size.reduce((a,b)=>a*b)
-   const body=new Body({linearDamping:0,mass:volume*density,shape:fragment?chipShape(chip).shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
+ function add(id,size,position,fragment=false,cell,chip,piece){
+   const wedge=fragment?chipShape(chip,piece):null
+   const tile=plans.get(id)?.[cell],volume=wedge?wedge.volume:tile?tile.area*.3:size.reduce((a,b)=>a*b)
+   const body=new Body({linearDamping:0,mass:volume*density,shape:fragment?wedge.shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
      position:new Vec3(...position),sleepSpeedLimit:.12,sleepTimeLimit:1,angularDamping:.015})
    world.addBody(body)
-   const part={id,size,body,fragment,cell,chip,tile}
+   const part={id,size,body,fragment,cell,chip,piece,tile}
    body.addEventListener('collide',({contact})=>{
      const energy=impactEnergy(contact)
      stats.peak=Math.max(stats.peak,energy)
@@ -45,7 +46,7 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  }
  if(saved){
    for(const p of saved.parts){
-     const item=add(p.id,p.size,p.position,p.fragment,p.cell,p.chip), body=item.body
+     const item=add(p.id,p.size,p.position,p.fragment,p.cell,p.chip,p.piece), body=item.body
      body.quaternion.set(...p.rotation)
      body.velocity.set(...p.v)
      body.angularVelocity.set(...p.w)
@@ -99,9 +100,28 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  if(saved&&saved.states.length!==joints.length)throw Error('Invalid joint count')
  parts.forEach((p,i)=>{if(saved?.parts[i].sleep)p.body.sleep()})
  function breakPart(p){
-   if(!p||p.fragment||!parts.includes(p))return
+   if(!p||p.piece!==undefined||!parts.includes(p))return
    const {body:b,id}=p
-   if(p.cell!==undefined){
+   if(p.fragment){
+     for(const block of parts.filter(q=>q.id===id&&q.fragment&&q.piece===undefined)){
+       const parent=block.body,origin=chipShape(block.chip).offset
+       world.removeBody(parent)
+       parts.splice(parts.indexOf(block),1)
+       for(let i=0;i<8;i++){
+         const local=chipShape(block.chip,i).offset.vsub(origin)
+         const pos=parent.pointToWorldFrame(local)
+         const bit=add(id,null,pos.toArray(),true,undefined,block.chip,i).body
+         bit.quaternion.copy(parent.quaternion)
+         bit.updateInertiaWorld(true)
+         parent.getVelocityAtWorldPoint(pos,bit.velocity)
+         bit.angularVelocity.copy(parent.angularVelocity)
+         // The second click applies a crushing impulse. Opposite halves
+         // separate with zero net linear impulse about the parent centroid.
+         const impulse=parent.vectorToWorldFrame(new Vec3(local.x*8,0,local.z*8+(i&4?2.3:-2.3)))
+         bit.velocity.vadd(impulse,bit.velocity)
+       }
+     }
+   }else if(p.cell!==undefined){
      for(const j of joints)if((j.a===p||j.b===p)&&j.state<2)change(j,j.state+1)
 
    }else{
@@ -118,7 +138,7 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
    parts.forEach(p=>p.body.wakeUp())
  }
  function save(){
-   return {seed,peak:stats.peak,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,chip,fragment,body:b})=>({id,size,cell,chip,fragment,position:b.position.toArray(),
+   return {seed,peak:stats.peak,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,chip,piece,fragment,body:b})=>({id,size,cell,chip,piece,fragment,position:b.position.toArray(),
      rotation:b.quaternion.toArray(),v:b.velocity.toArray(),w:b.angularVelocity.toArray(),sleep:b.sleepState===Body.SLEEPING}))}
  }
  function step(){
@@ -138,4 +158,5 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  }
  return {parts,joints,stats,breakPart,save,step}
 }
+
 
