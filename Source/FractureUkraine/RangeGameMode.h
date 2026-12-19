@@ -1,0 +1,39 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/SaveGame.h"
+#include "RangeGameMode.generated.h"
+
+class AStaticMeshActor;
+
+UCLASS()
+class URangeSave : public USaveGame
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(SaveGame)
+    int32 Removed = 0;
+};
+
+UCLASS()
+class ARangeGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    ARangeGameMode();
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+private:
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> Cube;
+
+    UPROPERTY()
+    TArray<TObjectPtr<AStaticMeshActor>> Parts;
+
+    int32 Removed = 0;
+    AStaticMeshActor* Box(FVector Center, FVector Size);
+    void Rebuild(int32 Mask);
+    void RemovePart(int32 Index);
+    void Display(const FString& Message);
+};
