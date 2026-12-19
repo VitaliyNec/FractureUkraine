@@ -24,7 +24,7 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  function add(id,size,position,fragment=false,cell,chip,piece){
    const wedge=fragment?chipShape(chip,piece):null
    const tile=plans.get(id)?.[cell],volume=wedge?wedge.volume:tile?tile.area*.3:size.reduce((a,b)=>a*b)
-   const body=new Body({linearDamping:0,mass:volume*density,shape:fragment?wedge.shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
+   const body=new Body({allowSleep:false,linearDamping:0,mass:volume*density,shape:fragment?wedge.shape:tile?hull(tile):new Box(new Vec3(...size.map(x=>x/2))),
      position:new Vec3(...position),sleepSpeedLimit:.12,sleepTimeLimit:1,angularDamping:.015})
    world.addBody(body)
    const part={id,size,body,fragment,cell,chip,piece,tile}
@@ -48,6 +48,7 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
    for(const p of saved.parts){
      const item=add(p.id,p.size,p.position,p.fragment,p.cell,p.chip,p.piece), body=item.body
      body.quaternion.set(...p.rotation)
+     body.updateInertiaWorld(true)
      body.velocity.set(...p.v)
      body.angularVelocity.set(...p.w)
      
@@ -98,7 +99,8 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
    }
  }
  if(saved&&saved.states.length!==joints.length)throw Error('Invalid joint count')
- parts.forEach((p,i)=>{if(saved?.parts[i].sleep)p.body.sleep()})
+ // A sleeping body acts as an immovable anchor in a constraint. Re-evaluate
+ // the entire structure on load, including old snapshots with stale sleep flags.
  function breakPart(p){
    if(!p||p.piece!==undefined||!parts.includes(p))return
    const {body:b,id}=p
@@ -139,10 +141,17 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  }
  function save(){
    return {seed,peak:stats.peak,states:joints.map(j=>j.state),parts:parts.map(({id,size,cell,chip,piece,fragment,body:b})=>({id,size,cell,chip,piece,fragment,position:b.position.toArray(),
-     rotation:b.quaternion.toArray(),v:b.velocity.toArray(),w:b.angularVelocity.toArray(),sleep:b.sleepState===Body.SLEEPING}))}
+     rotation:b.quaternion.toArray(),v:b.velocity.toArray(),w:b.angularVelocity.toArray()}))}
  }
  function step(){
    impacts.clear()
+   // Only loose debris resting directly on the fixed ground may sleep.
+   // A moving floor can lose its supports even if the debris itself is still.
+   for(const {body,piece} of parts)if(piece!==undefined){
+     if(body.aabbNeedsUpdate)body.updateAABB()
+     body.allowSleep=body.aabb.lowerBound.y<=.005
+     if(!body.allowSleep&&body.sleepState!==Body.AWAKE)body.wakeUp()
+   }
    world.step(dt)
    for(const j of joints){
      if(j.state===2)continue
@@ -158,5 +167,3 @@ export function createRange(saved,seed=saved?.seed??Math.floor(Math.random()*429
  }
  return {parts,joints,stats,breakPart,save,step}
 }
-
-

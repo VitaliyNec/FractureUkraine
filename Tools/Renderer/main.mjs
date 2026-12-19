@@ -85,8 +85,9 @@ canvas.addEventListener('click',e=>{
  const status=p.tile?'Повреждён участок плиты':p.fragment?'Колонна раздроблена':'Колонна расколота. Нажмите на любой её блок ещё раз'
  out.textContent=status+(paused?' · На паузе':'')
 })
+$("#resume").onclick=()=>setPause(false)
 function setPause(on){
- paused=on;$('#pause').textContent=on?'Продолжить':'Пауза'
+ $("#resume").hidden=!on;paused=on;$('#pause').textContent=on?'Продолжить':'Пауза'
 }
 $('#slow').onclick=e=>{
  speed=speed===1?.25:1
