@@ -1,3 +1,4 @@
+import {concrete,makeSteel} from './steel.mjs'
 import * as T from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {createRange,dt} from './model.mjs'
@@ -13,10 +14,10 @@ const camera=new T.PerspectiveCamera(40,1,.1,130)
 const orbit=new OrbitControls(camera,canvas)
 orbit.target.set(0,4.6,0)
 camera.position.set(10,10,19)
-orbit.minDistance=7
+orbit.minDistance=4
 orbit.maxDistance=48
 orbit.maxPolarAngle=1.53
-orbit.enablePan=false
+orbit.enablePan=true
 orbit.update()
 orbit.saveState()
 const sun=new T.DirectionalLight(0xfff1dc,2.6)
@@ -33,18 +34,23 @@ ground.position.y=-.51
 ground.receiveShadow=true
 scene.add(ground,new T.GridHelper(100,100,0x526771,0x35454b))
 const line=new T.LineBasicMaterial({color:0x15232b,transparent:true,opacity:.46})
-const meshes=new Map()
+const meshes=new Map(),updateSteel=makeSteel(scene)
+let inspect=false
+$('#steel').onclick=e=>{
+ inspect=!inspect
+ e.target.setAttribute('aria-pressed',inspect)
+}
 let range=createRange(),paused=false,speed=1,elapsed=0,prev=performance.now(),hover=null
 function sync(){
  for(const [p,m] of meshes)if(!range.parts.includes(p)){
-   scene.remove(m);m.material.dispose();meshes.delete(p)
+   scene.remove(m);if(m.geometry!==cube)m.geometry.dispose();m.material.dispose();meshes.delete(p)
  }
  for(const p of range.parts){
    if(meshes.has(p))continue
    const m=new T.Mesh(cube,new T.MeshStandardMaterial({color:p.id%5===4?0xb1c5cc:0xe79845}))
-   m.scale.set(...p.size)
+   if(p.cell===undefined)m.scale.set(...p.size)
    m.castShadow=m.receiveShadow=true
-   m.add(new T.LineSegments(edges,line))
+   if(p.cell===undefined)m.add(new T.LineSegments(edges,line))
    m.userData.part=p
    scene.add(m);meshes.set(p,m)
  }
@@ -67,7 +73,7 @@ canvas.addEventListener('click',e=>{
  const p=pick(e)
  if(!p||p.fragment)return
  range.breakPart(p);sync()
- out.textContent=paused?'Нажмите «Продолжить» для запуска физики.':(p.id%5===4?'Плита разбита':'Колонна разбита')+' · этаж '+(1+Math.floor(p.id/5))
+ out.textContent=paused?'Нажмите «Продолжить» для запуска физики.':(p.id%5===4?'Повреждён участок плиты':'Колонна разбита')+' · этаж '+(1+Math.floor(p.id/5))
 })
 function setPause(on){
  paused=on;$('#pause').textContent=on?'Продолжить':'Пауза'
@@ -80,7 +86,7 @@ $('#pause').onclick=()=>setPause(!paused)
 $('#reset').onclick=()=>{
  range=createRange();sync();orbit.reset();setPause(false);out.textContent='Каркас восстановлен'
 }
-const key='fracture.range.v2'
+const key='fracture.range.v3'
 $('#save').onclick=()=>{
  try{localStorage.setItem(key,JSON.stringify(range.save()));out.textContent='Положение и скорость всех деталей сохранены'}
  catch{out.textContent='Хранилище браузера недоступно'}
@@ -88,9 +94,9 @@ $('#save').onclick=()=>{
 $('#load').onclick=()=>{
  try{
    const data=JSON.parse(localStorage.getItem(key))
-   if(!Array.isArray(data)||!data.length)throw Error()
+   if(!Array.isArray(data?.parts)||data.states?.length!==36)throw Error()
    range=createRange(data);sync();setPause(true);out.textContent='Сцена загружена на паузе'
- }catch{out.textContent='Нет доступного сохранения версии 0.2'}
+ }catch{out.textContent='Нет доступного сохранения версии 0.3'}
 }
 new ResizeObserver(()=>{
  const w=canvas.clientWidth,h=canvas.clientHeight
@@ -103,17 +109,36 @@ function frame(time){
  prev=time
  while(elapsed>=dt){range.step();elapsed-=dt}
  for(const [p,m] of meshes){
+   if(p.cell!==undefined){
+     const damage=range.joints.filter(j=>j.a===p||j.b===p).map(j=>j.state).join('')
+     if(m.userData.damage!==damage){
+       if(m.geometry!==cube)m.geometry.dispose()
+       m.geometry=concrete(p,range.joints)
+       m.userData.damage=damage
+     }
+     if(m.material.transparent!==inspect){
+       m.material.transparent=inspect
+       m.material.opacity=inspect?.24:1
+       m.material.depthWrite=!inspect
+       m.material.needsUpdate=true
+     }
+   }
    m.position.copy(p.body.position);m.quaternion.copy(p.body.quaternion)
    m.material.emissive.setHex(p===hover&&!p.fragment?0x785311:0)
  }
+ updateSteel(range.joints,inspect)
  const html=[2,1,0].map(f=>{
-   const plate=range.parts.find(p=>p.id===f*5+4&&!p.fragment)
+   const plate=range.parts.find(p=>p.id===f*5+4&&p.cell===4)
    const height=plate?.body.position.y
    const value=plate?height.toFixed(2).replace('.',',')+' м':'разбита'
-   return '<div>Плита '+(f+1)+' · высота центра<b>'+value+'</b></div>'
+   const joints=range.joints.filter(j=>j.a.id===f*5+4)
+   const cracks=joints.filter(j=>j.state>0).length
+   const torn=joints.filter(j=>j.state===2).length
+   return '<div>Плита '+(f+1)+' · '+value+'<b>'+(cracks?'Трещин '+cracks+' · разрывов '+torn:'Целая')+'</b></div>'
  }).join('')
  if(html!==last){$('#rows').innerHTML=html;last=html}
  render.render(scene,camera)
  requestAnimationFrame(frame)
 }
 sync();requestAnimationFrame(frame)
+

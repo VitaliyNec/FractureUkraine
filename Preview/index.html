@@ -19,15 +19,16 @@ button{margin:2px 0}button[aria-pressed=true]{background:#fdc269;color:#101619}
 @media(max-width:720px){canvas{aspect-ratio:1.25;max-height:none}}
 </style>
 <main>
-<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.2.0</span></header>
+<header><strong>FRACTURE <b>/</b> UKRAINE</strong><span>ПОЛИГОН 01 &nbsp; · &nbsp; v0.3.0</span></header>
 <section>
 <canvas aria-label="Полигон с трёхэтажным каркасом"></canvas>
-<article><small>ФИЗИКА ТВЁРДЫХ ТЕЛ</small><h1>Предел опоры</h1>
-<p>Щёлкните по двум соседним колоннам нижнего этажа. Следите за наклоном плит и ударом о землю.</p>
+<article><small>ЖЕЛЕЗОБЕТОН</small><h1>Изгиб и разлом</h1>
+<p>Щёлкните по двум соседним колоннам нижнего этажа. Включите «Арматуру», чтобы увидеть стержни под бетоном. Щелчок по плите повреждает её локально.</p>
 <div id="rows"></div>
-<button id="slow" aria-pressed="false">Замедлить ×4</button> <button id="pause">Пауза</button>
+<button id="steel" aria-pressed="false">Арматура</button> <button id="slow" aria-pressed="false">Замедлить ×4</button> <button id="pause">Пауза</button>
 <button id="reset">Заново</button><br>
 <button id="save">Сохранить</button> <button id="load">Загрузить</button>
 <output aria-live="polite">Перетаскивайте для поворота, крутите колесо для масштаба.</output></article>
 </section><footer>ГРАВИТАЦИЯ 9,81 м/с² · CANNON-ES <a href="../Docs/Concept.png">Открыть концепт района ↗</a></footer></main>
 <script src="range.js"></script></html>
+
