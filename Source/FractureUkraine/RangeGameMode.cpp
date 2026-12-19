@@ -1,5 +1,9 @@
 #include "RangeGameMode.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UnrealClient.h"
+#include "RangeHUD.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -43,6 +47,9 @@ ARangeGameMode::ARangeGameMode()
     DefaultPawnClass = ADefaultPawn::StaticClass();
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
     Cube = Mesh.Object;
+    HUDClass = ARangeHUD::StaticClass();
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mat(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    BaseMaterial = Mat.Object;
 }
 
 AStaticMeshActor* ARangeGameMode::Box(FVector Center, FVector Size)
@@ -59,18 +66,25 @@ AStaticMeshActor* ARangeGameMode::Box(FVector Center, FVector Size)
 void ARangeGameMode::BeginPlay()
 {
     Super::BeginPlay();
-    GetWorld()->SpawnActor<ADirectionalLight>(FVector(0,0,1500), FRotator(-48,32,0));
-    Box(FVector(0,0,-50), FVector(50000,50000,100));
+    BuildYard();
+    Box(FVector(0,0,-55), FVector(50000,50000,100))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x464f55));
+    Box(FVector(0,0,-2.5),FVector(1800,1600,5))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x858888));
     Rebuild(0);
-    if (auto* PC = GetWorld()->GetFirstPlayerController())
-    {
-        if (APawn* Pawn = PC->GetPawn())
-            Pawn->SetActorLocation(FVector(-1650,-1150,550));
-        PC->SetControlRotation(FRotator(-3,35,0));
-    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("RangeCapture"))) CaptureTime=0;
+    ResetView();
     UE_LOG(LogTemp, Display, TEXT("Fracture range ready: %d parts"), Parts.Num());
     if (FParse::Param(FCommandLine::Get(), TEXT("RangeSmokeTest")))
         TestTime = 0.f;
+}
+
+void ARangeGameMode::ResetView()
+{
+    if (auto* PC = GetWorld()->GetFirstPlayerController())
+    {
+        if (APawn* Pawn = PC->GetPawn())
+            Pawn->SetActorLocation(FVector(-930,-1320,820));
+        PC->SetControlRotation(FRotator(-12,54.8,0));
+    }
 }
 
 void ARangeGameMode::Rebuild(int32 Mask)
@@ -88,7 +102,25 @@ void ARangeGameMode::Rebuild(int32 Mask)
             const FVector Position = Slab ? FVector(0,0,Z+315) :
                 FVector(I & 1 ? 370 : -370, I & 2 ? 270 : -270, Z+150);
             const FVector Size = Slab ? FVector(840,640,30) : FVector(60,60,300);
-            Parts.Add((Removed & (1 << Parts.Num())) ? nullptr : Box(Position,Size));
+            auto* Piece = (Removed & (1 << Parts.Num())) ? nullptr : Box(Position,Size);
+            if (Piece) Piece->GetStaticMeshComponent()->SetMaterial(0,Paint(Slab ? 0xd3d1c5 : 0xd58a41));
+            if (Piece && !Slab)
+            {
+                // Paint bands follow the post when it becomes a rigid body.
+                for(int Band=0; Band<3; ++Band)
+                {
+                    auto* Trim=NewObject<UStaticMeshComponent>(Piece);
+                    Trim->SetMobility(EComponentMobility::Movable);
+                    Trim->SetStaticMesh(Cube);
+                    Trim->SetMaterial(0,Paint(Band==1 ? 0xffb226 : 0x32373a));
+                    Trim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    Trim->SetupAttachment(Piece->GetRootComponent());
+                    Trim->SetRelativeLocation(FVector(0,0,-38+Band*4));
+                    Trim->SetRelativeScale3D(FVector(1.02,1.02,.04));
+                    Trim->RegisterComponent();
+                }
+            }
+            Parts.Add(Piece);
         }
     }
 }
@@ -118,6 +150,15 @@ void ARangeGameMode::Display(const FString& Message)
 void ARangeGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (CaptureTime >= 0.f)
+    {
+        ResetView();
+        const float Previous = CaptureTime;
+        CaptureTime += FMath::Min(DeltaSeconds,.05f);
+        if (Previous < 3 && CaptureTime >= 3)
+            FScreenshotRequest::RequestScreenshot(TEXT("RangePreview.png"),true,false);
+        if (CaptureTime > 5) FPlatformMisc::RequestExit(false);
+    }
     if (TestTime >= 0.f)
     {
         TestTime += DeltaSeconds;
@@ -139,8 +180,7 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     }
     auto* PC = GetWorld()->GetFirstPlayerController();
     if (!PC) return;
-    if (GEngine) GEngine->AddOnScreenDebugMessage(20, 0.15f, FColor::White,
-        TEXT("WASD + mouse | LMB: remove at screen center | R: reset | K: save | L: load"));
+    if (PC->WasInputKeyJustPressed(EKeys::Home)) ResetView();
     if (PC->WasInputKeyJustPressed(EKeys::R)) Rebuild(0);
     if (PC->WasInputKeyJustPressed(EKeys::K))
     {

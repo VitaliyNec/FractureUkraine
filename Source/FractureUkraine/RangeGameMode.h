@@ -6,6 +6,8 @@
 #include "RangeGameMode.generated.h"
 
 class AStaticMeshActor;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 
 UCLASS()
 class URangeSave : public USaveGame
@@ -25,6 +27,14 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 private:
+    void BuildYard();
+    void ResetView();
+    UMaterialInstanceDynamic* Paint(uint32 RGB);
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> BaseMaterial;
+    UPROPERTY()
+    TMap<uint32,TObjectPtr<UMaterialInstanceDynamic>> Palette;
+    float CaptureTime = -1.f;
     float TestTime = -1.f;
     UPROPERTY()
     TObjectPtr<UStaticMesh> Cube;
