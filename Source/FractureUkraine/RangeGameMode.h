@@ -239,9 +239,11 @@ private:
     int BTRHP=100,BTRShots=0;
     float BTRReload=4,BTRRoundAge=-1,BTRSpeed=0,BTRTest=-1;
     FVector BTRRoundPos,BTRRoundVel,BTRStart;
-    bool BTRDead=false,BTRVisible=false,BTRTestDone=false,BTRCheckMoved=false,BTRCheckAim=false;
-    int BTRCheck=0,BTRArmorHits=0;
-    double BTRDist0=0;
+    bool BTRDead=false,BTRVisible=false,BTRTestDone=false,BTRCheckMoved=false,BTRCheckAim=false,BTRCheckStand=false;
+    int BTRCheck=0,BTRArmorHits=0,BTRBurst=0,BTRMode=3;
+    double BTRDist0=0,BTRDistMin=1e9;
+    float BTRHitFlash=0;
+    float BTRAimMax=0;
     void BurnFX(int Id,float Dt);
     void DuelDemo(float Dt);
     void FabricFlag(UProceduralMeshComponent* Cloth,bool Russian);

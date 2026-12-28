@@ -470,6 +470,7 @@ void ARangeGameMode::StreetStart()
     Turret->SetWorldLocation({-2348,-4860,145});
     Barrel->SetWorldLocation(Turret->GetComponentLocation());
     AimAt({-2348,-9800,155});
+    if(BTRRoot&&BTRHP>0)BTRRoot->SetWorldLocationAndRotation({-2560,-9400,-6},FRotator(0,90,0));
     ChaseCamera();
     PrepareStreet();
     Status=TEXT("Танк готов  ·  W вперёд   ·   ПКМ обзор   ·   Колесо зум");

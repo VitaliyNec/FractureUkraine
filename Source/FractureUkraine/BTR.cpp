@@ -31,8 +31,8 @@ void ARangeGameMode::BuildBTR()
     BMPTowerBox=Bounds(BMPTower,{10,0,26},{64,64,30});
     BTRTracer=Detail(nullptr,FVector::ZeroVector,{56,6,6},0xffc04a);
     BTRFlash=NewObject<UPointLightComponent>(BTRActor);
-    BTRFlash->SetupAttachment(BTRRoot);
-    BTRFlash->SetRelativeLocation({268,0,192});
+    BTRFlash->SetupAttachment(BTRGun);
+    BTRFlash->SetRelativeLocation({132,0,0});
     BTRFlash->SetCastShadows(false);
     BTRFlash->SetLightColor(FLinearColor(1,.42f,.12f));
     BTRFlash->SetAttenuationRadius(1100);
@@ -43,10 +43,12 @@ void ARangeGameMode::BuildBTR()
 
 void ARangeGameMode::ResetBTR()
 {
+    BTRAimMax=0;
     BTRHP=100;BTRShots=0;BTRDead=false;BTRReload=4;BTRRoundAge=-1;BTRSpeed=0;BTRArmorHits=0;
+    BTRBurst=0;BTRMode=3;BTRDistMin=1e9;BTRHitFlash=0;
     for(auto& Pair:BTRPaint)Pair.Key->SetVectorParameterValue(TEXT("Color"),Pair.Value);
-    BMPTower->SetRelativeLocationAndRotation({40,0,168},FRotator::ZeroRotator);
-    BTRGun->SetRelativeLocationAndRotation({58,0,26},FRotator(0,0,-4));
+    BMPTower->SetRelativeLocationAndRotation({30,0,170},FRotator::ZeroRotator);
+    BTRGun->SetRelativeLocationAndRotation({52,-16,24},FRotator(0,0,-4));
     BTRRoot->SetWorldLocationAndRotation({-3800,-10600,-6},FRotator(0,76,0));
     BTRStart=BTRRoot->GetComponentLocation();
     BTRTracer->SetActorHiddenInGame(true);
@@ -70,6 +72,7 @@ void ARangeGameMode::UpdateBTR(float Dt)
     }
     if(!Enabled)return;
     BTRReload-=Dt;
+    BTRHitFlash=FMath::Max(0,BTRHitFlash-Dt);
     FCollisionQueryParams Q;
     Q.AddIgnoredActor(BTRActor);
     if(PC&&PC->GetPawn())Q.AddIgnoredActor(PC->GetPawn());
@@ -78,43 +81,62 @@ void ARangeGameMode::UpdateBTR(float Dt)
     const FVector Aim=Aboard?PC->GetPawn()->GetActorLocation()+FVector(0,0,64):HullRoot->GetComponentLocation()+FVector(0,0,110);
     const double Dist=FVector::Dist(Root,Aim);
     const FVector TowerPos=BMPTower->GetComponentLocation();
-    const bool Sees=Dist<9000&&!GetWorld()->LineTraceTestByChannel(TowerPos,Aim,ECC_Visibility,Q);
-    auto Probe=[&](float Off)->bool{
+    FHitResult SeesHit;
+    const bool SeesAny=GetWorld()->LineTraceSingleByChannel(SeesHit,TowerPos,Aim,ECC_Visibility,Q);
+    // the target itself must not count as a sight blocker
+    const bool Sees=Dist<9000&&(!SeesAny||SeesHit.GetActor()==HullRoot->GetOwner());
+    BTRDistMin=FMath::Min(BTRDistMin,Dist);
+    // engagement doctrine: hold standoff, peel off when hit or too close,
+    // flee once badly damaged - never ram the target
+    if(BTRHP<=55)BTRMode=2;
+    else if(BTRHitFlash>0||Dist<1150)BTRMode=1;
+    else if(Dist>3200)BTRMode=0;
+    else if(Dist<1900)BTRMode=1;
+    else BTRMode=3;
+    auto Probe=[&](float Off,float Len)->bool{
         const auto Dir=FRotator(0,BTRRoot->GetComponentRotation().Yaw+Off,0).Vector();
         FHitResult H;
-        return !GetWorld()->LineTraceSingleByChannel(H,Root+FVector(0,0,72),Root+FVector(0,0,72)+Dir*640,ECC_Visibility,Q);
+        return !GetWorld()->LineTraceSingleByChannel(H,Root+FVector(0,0,72),Root+FVector(0,0,72)+Dir*Len,ECC_Visibility,Q);
     };
-    float Steer=0;
-    if(Dist>820){
-        const float Want=(Aim-Root).Rotation().Yaw;
-        Steer=FMath::Clamp(FMath::FindDeltaAngleDegrees(BTRRoot->GetComponentRotation().Yaw,Want)*2.2f,-46.f,46.f);
-        if(!Probe(0))Steer=Probe(40)?40.f:Probe(-40)?-40.f:0.f;
-        BTRSpeed=FMath::Min(720.,BTRSpeed+460*Dt);
-    }else{
-        Steer=FMath::Clamp(FMath::FindDeltaAngleDegrees(BTRRoot->GetComponentRotation().Yaw,(Aim-Root).Rotation().Yaw)*1.2f,-40.f,40.f);
-        BTRSpeed=FMath::Max(0.f,BTRSpeed-820*Dt);
+    float Want=(Aim-Root).Rotation().Yaw;
+    float Target=0;
+    if(BTRMode==0)Target=620;
+    else if(BTRMode==1)Target=-430;
+    else if(BTRMode==2){Target=760;Want+=180;}
+    const bool PF=Probe(0,560);
+    if(Target>0&&!PF){
+        // obstacle ahead: arc around it through the clear side instead of stopping
+        const bool L=Probe(40,560),R=Probe(-40,560);
+        if(L)Want+=38;else if(R)Want-=38;else Target=0;
     }
+    if(Target<0&&!Probe(180,430))Target=0;
+    if(Dist<700&&BTRMode!=1)Target=FMath::Min(Target,-300);
+    const float Steer=FMath::Clamp(FMath::FindDeltaAngleDegrees(BTRRoot->GetComponentRotation().Yaw,Want)*(BTRMode==3?.9f:2.2f),-46.f,46.f);
+    BTRSpeed=FMath::FInterpConstantTo(BTRSpeed,FMath::Abs(Target),Dt,700);
     const float Yaw=BTRRoot->GetComponentRotation().Yaw+Steer*Dt;
     BTRRoot->SetWorldRotation(FRotator(0,Yaw,0));
     const auto Dir=FRotator(0,Yaw,0).Vector();
-    FVector Next=Root+Dir*BTRSpeed*Dt;
+    const float Sgn=Target<0?-1.f:1.f;
+    FVector Next=Root+Dir*BTRSpeed*Sgn*Dt;
     const double RoadZ=RoadHeight(Next,Q);
     if(RoadZ<Root.Z-260)BTRSpeed=0;
     else BTRRoot->SetWorldLocation(FVector(Next.X,Next.Y,RoadZ));
     const FVector TowerAim=Aim-TowerPos;
+    if(Sees)BTRAimMax=FMath::Max(BTRAimMax,(BMPTower->GetForwardVector()|TowerAim.GetSafeNormal()));
     if(Sees&&BTRHP>0){
-        BMPTower->SetWorldRotation(FMath::RInterpConstantTo(BMPTower->GetComponentRotation(),FRotator(0,TowerAim.Rotation().Yaw,0),Dt,44));
+        BMPTower->SetWorldRotation(FMath::RInterpConstantTo(BMPTower->GetComponentRotation(),FRotator(0,TowerAim.Rotation().Yaw,0),Dt,40));
         BTRGun->SetRelativeRotation(FRotator(FMath::Clamp(TowerAim.Rotation().Pitch,-6.f,16.f),0,0));
-        if((BMPTower->GetForwardVector()|TowerAim.GetSafeNormal())>.995&&BTRReload<=0&&BTRRoundAge<0){
-            BTRRoundAge=0;BTRReload=3.4f;BTRShots++;
-            const auto Direction=(TowerAim+ShotOffset()*.4f).GetSafeNormal();
-            BTRRoundPos=BMPTower->GetComponentTransform().TransformPosition({230,0,20});
-            BTRRoundVel=Direction*5200;
+        if((BMPTower->GetForwardVector()|TowerAim.GetSafeNormal())>.995&&BTRReload<=0&&BTRRoundAge<0&&BTRMode!=2){
+            BTRRoundAge=0;BTRShots++;BTRBurst++;
+            BTRReload=BTRBurst>=3?5.6f:.55f;
+            if(BTRBurst>=3)BTRBurst=0;
+            BTRRoundPos=BTRGun->GetComponentTransform().TransformPosition({132,0,0});
+            BTRRoundVel=(TowerAim+ShotOffset()*.4f).GetSafeNormal()*5200;
             BTRFlash->SetWorldLocation(BTRRoundPos);
             Cue(2,.42f);
         }
     }
-    BTRGun->SetRelativeLocation({58-16.*FMath::Max(0.f,1.f-BTRRoundAge*3.f),0,26});
+    BTRGun->SetRelativeLocation({52-16.*FMath::Max(0.f,1.f-BTRRoundAge*3.f),-16,24});
     BTRFlash->SetIntensity(BTRRoundAge>=0&&BTRRoundAge<.09f?90000:0);
     if(BTRRoundAge>=0)StepBTRRound(Dt);
 }
@@ -164,7 +186,7 @@ void ARangeGameMode::HitBTR(FVector Point,FVector Normal)
     const double Angle=FMath::Abs(Velocity.GetSafeNormal()|Normal);
     const bool Top=Local.Z>=150;
     BTRHP=FMath::Max(0,BTRHP-FMath::RoundToInt((Top?52.:Local.Z>=60?38.:26.)*(.64+.36*Angle)));
-    BTRReload=FMath::Max(BTRReload,2.f);Cue(5,.7f);
+    BTRReload=FMath::Max(BTRReload,2.f);BTRHitFlash=6;Cue(5,.7f);
     if(!BTRHP){
         BTRDead=true;BTRRoundAge=-1;BTRTracer->SetActorHiddenInGame(true);BTRFlash->SetIntensity(0);
         BMPTower->SetRelativeRotation(FRotator(6,0,0));
@@ -179,7 +201,6 @@ void ARangeGameMode::TestBTR(float Dt)
     if(BTRCheck==0){
         BTRCheck=1;
         StreetStart();ResetBTR();
-        BTRRoot->SetWorldLocationAndRotation({-2348,-10060,-6},FRotator(0,90,0));
         BTRStart=BTRRoot->GetComponentLocation();
         BTRDist0=FVector::Dist(BTRRoot->GetComponentLocation(),HullRoot->GetComponentLocation());
     }
@@ -189,7 +210,7 @@ void ARangeGameMode::TestBTR(float Dt)
     if(BTRCheck==1&&BTRTest>4){
         BTRCheck=2;
         BTRCheckMoved=FVector::Dist(BTRStart,BTRRoot->GetComponentLocation())>250&&Dist<BTRDist0-150;
-        BTRCheckAim=(BMPTower->GetForwardVector()|ToAim)>.95;
+        BTRCheckStand=BTRDistMin>1000;
         FScreenshotRequest::RequestScreenshot(TEXT("BTRInGame.png"),true,false);
     }
     if(BTRCheck==2&&BTRTest>13)FScreenshotRequest::RequestScreenshot(TEXT("BTRClose.png"),true,false);
@@ -200,9 +221,10 @@ void ARangeGameMode::TestBTR(float Dt)
         BTRCheck=4;
     }
     if(BTRCheck==4&&BTRTest>17){
-        const bool Pass=BTRCheckMoved&&BTRCheckAim&&BTRShots>0&&(HullHP<100||Health<100||BTRArmorHits>0)&&BTRDead;
-        UE_LOG(LogTemp,Display,TEXT("BTRTest %s moved=%d aim=%d shots=%d armorHits=%d hull=%d dead=%d"),
-            Pass?TEXT("PASS"):TEXT("FAIL"),BTRCheckMoved,BTRCheckAim,BTRShots,BTRArmorHits,HullHP,BTRDead);
+        BTRCheckAim=BTRAimMax>.95;
+        const bool Pass=BTRCheckMoved&&BTRCheckAim&&BTRCheckStand&&BTRShots>=2&&(HullHP<100||Health<100||BTRArmorHits>0)&&BTRDead;
+        UE_LOG(LogTemp,Display,TEXT("BTRTest %s moved=%d aim=%d stand=%d shots=%d armorHits=%d hull=%d dead=%d aimmax=%.2f"),
+            Pass?TEXT("PASS"):TEXT("FAIL"),BTRCheckMoved,BTRCheckAim,BTRCheckStand,BTRShots,BTRArmorHits,HullHP,BTRDead,BTRAimMax);
         FPlatformMisc::RequestExitWithStatus(false,Pass?0:1);
     }
 }

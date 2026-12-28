@@ -1,7 +1,12 @@
 # Russian BTR-80 (8x8) armoured personnel carrier for FractureUkraine (UE 5.9).
+# Geometry follows real photos (Wikimedia Commons: side view TEK, front view
+# BTR-80A Ludovika 2024, turret KPVT close-up): long flat glacis with twin
+# open windscreen flaps, armoured side belt with three firing ports and wheel
+# arches, low turret with the gun offset to the RIGHT of the centreline,
+# smoke dischargers on the turret front-left, stowed snorkel on the rear deck.
 # Modelled in centimetres, split into three rigid bodies matching the C++
 # scene pivots: BTRHull (hull + wheels), BMPTower (turret ring + body),
-# BTRGun (2A42 autocannon, pivots at the trunnion).
+# BTRGun (autocannon, pivots at the trunnion).
 #
 # Outputs:
 #   Content/City/BTRHull.bin / BMPTower.bin / BTRGun.bin
@@ -9,7 +14,7 @@
 #        (uint32 sRGB colour, int32 vertex count, count*3 float32 xyz in METRES).
 #        Normals inside LoadSceneMesh are cross(v2-v0, v1-v0), so every
 #        CCW-outward triangle (a,b,c) is written as (a,c,b).
-#   btr_preview_front.png / btr_preview_side.png  (EEVEE renders)
+#   btr_preview_front.png / btr_preview_side.png / btr_preview_rear34.png
 #
 # Run: blender --background --python btr80.py
 import bpy, math, os, struct, mathutils
@@ -30,6 +35,12 @@ COLORS = {
     "red":    0x6E2A22,   # tail lamps
 }
 MATS = list(COLORS.keys())
+
+# wheel axles (x, cm) and tyre size: real BTR-80 axle pitch ~1.25 m
+AXLES = (262, 100, -62, -224)
+WR, WH = 56, 17          # tyre radius / half width
+WY = 122                 # wheel centre offset from centreline
+BAND_Y = 142             # outer face of the armoured side belt
 
 
 def srgb_lin(name):
@@ -79,8 +90,28 @@ class Builder:
             self.faces.append(([cap, ring[0][i], ring[0][j]], mat))     # -u cap
             self.faces.append(([cap2, ring[1][j], ring[1][i]], mat))    # +u cap
 
+    def ring(self, axis, c, r0, r1, h, mat, seg=16):
+        """Annulus (open ring) centred on c, half length h - arch trim, no caps."""
+        u = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis]
+        a, b = {"x": ((0, 0, 1), (0, 1, 0)), "y": ((1, 0, 0), (0, 0, 1)), "z": ((0, 1, 0), (1, 0, 0))}[axis]
+
+        def P(t, r, s):
+            return (c[0] + u[0]*s*h + (a[0]*math.cos(t) + b[0]*math.sin(t))*r,
+                    c[1] + u[1]*s*h + (a[1]*math.cos(t) + b[1]*math.sin(t))*r,
+                    c[2] + u[2]*s*h + (a[2]*math.cos(t) + b[2]*math.sin(t))*r)
+
+        ro = [[P(2*math.pi*i/seg, r1, s) for i in range(seg)] for s in (-1, 1)]
+        ri = [[P(2*math.pi*i/seg, r0, s) for i in range(seg)] for s in (-1, 1)]
+        for i in range(seg):
+            j = (i + 1) % seg
+            self.faces.append(([ro[0][i], ro[1][i], ro[1][j], ro[0][j]], mat))   # outer wall
+            self.faces.append(([ri[0][j], ri[1][j], ri[1][i], ri[0][i]], mat))   # inner wall
+            self.faces.append(([ro[1][i], ri[1][i], ri[1][j], ro[1][j]], mat))   # +u face
+            self.faces.append(([ro[0][j], ri[0][j], ri[0][i], ro[0][i]], mat))   # -u face
+
     def profile(self, pts, y0, y1, mat):
-        """Extrude a closed XZ polygon along Y. pts: CCW-outward in XZ."""
+        """Extrude a closed XZ polygon along Y. pts: CCW-outward in XZ.
+        Caps are strip-triangulated (a vertex fan overflows into arch notches)."""
         n = len(pts)
         for i in range(n):
             j = (i + 1) % n
@@ -93,6 +124,20 @@ class Builder:
                                 (pts[i][0], y1, pts[i][1])], mat))       # +Y cap
             self.faces.append(([(pts[0][0], y0, pts[0][1]), (pts[i][0], y0, pts[i][1]),
                                 (pts[i+1][0], y0, pts[i+1][1])], mat))   # -Y cap
+
+    def slab(self, p0, p1, p2, p3, y0, y1, mat):
+        """Flat quad p0..p3 (XZ, tilted) extruded along Y - open lids, flaps."""
+        self.faces.append(([p0, p1, p2, p3], mat))
+        self.faces.append(([(p3[0], y1, p3[2]), (p2[0], y1, p2[2]),
+                            (p1[0], y1, p1[2]), (p0[0], y1, p0[2])], mat))
+        self.faces.append(([(p0[0], y0, p0[2]), (p1[0], y0, p1[2]),
+                            (p2[0], y0, p2[2]), (p3[0], y0, p3[2])], mat))
+        pts = (p0, p1, p2, p3)
+        for i in range(4):
+            j = (i + 1) % 4
+            a, b = pts[i], pts[j]
+            self.faces.append(([(a[0], y0, a[2]), (b[0], y0, b[2]),
+                                (b[0], y1, b[2]), (a[0], y1, a[2])], mat))
 
     # -- output
     def build(self):
@@ -156,59 +201,83 @@ def clean_scene():
 # ---------------------------------------------------------------- hull
 def build_hull():
     b = Builder("BTRHull")
-    # main silhouette: sharp glacis, low roof, sloped rear plate (x forward)
-    prof = [(352, 38), (352, 92), (222, 170), (-248, 170), (-352, 98), (-352, 38)]
-    b.profile(prof, -142, 142, "green")
-    # armoured skirts over the wheel tops
+    # inner tub: long flat glacis (31 deg), flat roof, sloped rear plate
+    prof = [(378, 52), (238, 178), (-258, 178), (-330, 166), (-384, 52)]
+    b.profile(prof, -132, 132, "green")
+    # armoured side belts with real wheel arches (polygon notches)
+    # side belts: convex upper band + sill blocks between the wheel arches,
+    # arch trim rings proud of the face so the slots read as real arches
     for s in (-1, 1):
-        b.box(-10, s*146, 74, 640, 8, 76, "green2")
-    # wheels: four per side, tyre + hub + cap
+        y0, y1 = s*130, s*BAND_Y
+        b.profile([(378, 122), (238, 178), (-258, 178), (-330, 166), (-384, 122)],
+                  min(y0, y1), max(y0, y1), "green")
+        spans = [(326, 378), (164, 198), (2, 36), (-160, -126), (-288, -160), (-384, -288)]
+        for x0, x1 in spans:
+            b.box((x0+x1)/2, s*136, 83, x1-x0, 12, 76, "green")
+        for ax in AXLES:
+            b.ring("y", (ax, s*143, 56), 52, 64, 3, "green2", 16)
+    # wheels: tyre + tread lugs + hub disc + centre cap
     for s in (-1, 1):
-        for x in (252, 100, -100, -252):
-            b.cyl("y", (x, s*124, 50), 50, 17, "rubber", 16)
-            b.cyl("y", (x, s*124, 50), 20, 19, "metal", 12)
-            b.cyl("y", (x, s*141, 50), 8, 3, "dark", 10)
-    # driver: windscreen panel lying on the glacis + roof hatch + periscope
-    a = math.atan2(78, 130)                      # glacis slope ~31 deg
+        for x in AXLES:
+            b.cyl("y", (x, s*WY, WR), WR, WH, "rubber", 16)
+            for k in range(8):
+                t = 2*math.pi*k/8
+                b.box(x + 52*math.cos(t), s*WY, WR + 52*math.sin(t), 14, WH*2-4, 10, "rubber")
+            b.cyl("y", (x, s*(WY+WH-2), WR), 30, 3, "metal", 12)
+            b.cyl("y", (x, s*(WY+WH+1), WR), 9, 3, "dark", 8)
+    # twin windscreen openings on the roof front, lids flapped OPEN (~65 deg)
+    a = math.radians(65)
     ca, sa = math.cos(a), math.sin(a)
-    wx, wz = 287, 131
-    verts = []
-    for (dx, dz) in ((-47, -3), (47, -3), (47, 3), (-47, 3)):
-        verts.append((wx + dx*ca - dz*sa, -70, wz + dx*sa + dz*ca))
-    b.faces.append((verts, "glass"))
-    b.faces.append(([(v[0], v[1] + 64, v[2]) for v in reversed(verts)], "glass"))
-    for i in range(4):
-        j = (i + 1) % 4
-        b.faces.append(([verts[i], (verts[i][0], verts[i][1] + 64, verts[i][2]),
-                         (verts[j][0], verts[j][1] + 64, verts[j][2]), verts[j]], "dark"))
-    b.box(185, -70, 176, 66, 70, 12, "green2")           # driver hatch ring
-    b.box(185, -70, 184, 54, 58, 6, "green")             # hatch lid
-    b.box(145, -70, 178, 16, 60, 10, "dark")             # periscope block
-    # engine deck grilles on the rear roof
-    for i in range(4):
-        b.box(-96 - i*44, 0, 172, 30, 210, 6, "dark")
-    # troop roof hatches
     for s in (-1, 1):
-        b.cyl("z", (-45, s*72, 173), 26, 4, "green2", 12)
-        b.cyl("z", (-45, s*72, 178), 6, 3, "metal", 8)
-    # antenna at the rear right
+        y0, y1 = s*10 - 30, s*10 + 30
+        hx0, hz0 = 208, 180                          # hinge at the roof edge
+        px = lambda d: hx0 + d*ca                    # d along the lid
+        pz = lambda d: hz0 + d*sa
+        b.slab((px(0), 0, pz(0)), (px(62), 0, pz(62)), (px(62), 0, pz(62)+6), (px(0), 0, pz(0)+6), y0, y1, "green2")
+        b.slab((px(6), 0, pz(6)+2), (px(56), 0, pz(56)+2), (px(56), 0, pz(56)+5), (px(6), 0, pz(6)+5), y0+6, y1-6, "glass")
+    # driver hatch + periscope block behind the left windscreen
+    b.box(168, -62, 180, 62, 66, 8, "green2")
+    b.box(168, -62, 186, 50, 54, 6, "green")
+    b.box(128, -62, 182, 14, 56, 10, "dark")
+    # engine deck grilles: slatted louvers on the rear roof
+    for i in range(5):
+        b.box(-52 - i*38, 0, 176, 26, 196, 6, "dark")
+    # troop roof hatches (two circles, centre-left)
+    for s in (-1, 1):
+        b.cyl("z", (30, s*64, 180), 26, 4, "green2", 12)
+        b.cyl("z", (30, s*64, 185), 6, 3, "metal", 8)
+    # stowed snorkel tube on the rear deck + raised stowage box at the tail
+    b.cyl("x", (-300, -52, 176), 16, 62, "dark", 10)
+    b.box(-352, 0, 176, 56, 120, 22, "green2")
+    # rear door leaves, tail lamps, steps
+    for s in (-1, 1):
+        b.box(-382, s*40, 100, 6, 66, 96, "green2")
+        b.box(-386, s*40, 100, 4, 52, 80, "green")
+        b.box(-384, s*104, 128, 8, 16, 14, "red")
+        b.box(-388, s*60, 34, 14, 28, 8, "metal")
+    # side belt details: three firing ports with rotary handles + access door
+    for s in (-1, 1):
+        for x in (96, 16, -64):
+            b.box(x, s*(BAND_Y+2), 132, 40, 6, 26, "dark")
+            b.cyl("y", (x, s*(BAND_Y+6), 132), 7, 3, "metal", 8)
+        b.box(-150, s*(BAND_Y+2), 128, 56, 6, 44, "green2")   # access hatch
+        b.box(-150, s*(BAND_Y+6), 128, 40, 4, 6, "metal")     # hatch handle
+        b.box(20, s*(BAND_Y+4), 162, 300, 5, 5, "metal")      # grab rail
+    # front fenders over the first axle, headlights + blackout lamps
+    for s in (-1, 1):
+        b.box(262, s*136, 122, 150, 26, 12, "green2")
+        b.cyl("x", (338, s*136, 122), 11, 4, "metal", 10)
+        b.cyl("x", (341, s*136, 122), 8, 3, "glass", 10)
+        b.box(336, s*100, 122, 10, 16, 12, "dark")
+    # glacis upper plate: blackout blocks, winch hatch, tow shackles
+    for s in (-1, 1):
+        for y in (52, 92):
+            b.box(300, s*y, 128, 26, 22, 10, "dark")
+        b.box(368, s*118, 62, 16, 14, 18, "metal")           # tow shackle
+    b.box(320, 0, 108, 30, 90, 8, "green2")                  # winch/access panel
+    # antenna at the rear left
     b.cyl("z", (-300, 118, 240), 2.5, 70, "metal", 6)
     b.box(-300, 118, 176, 12, 12, 12, "dark")
-    # front plate: headlights + trim plates
-    for s in (-1, 1):
-        b.box(356, s*96, 70, 12, 24, 20, "metal")
-        b.box(362, s*96, 70, 4, 16, 12, "glass")
-    b.box(354, 0, 60, 8, 240, 14, "green2")
-    # rear: door, lamps, steps
-    b.box(-354, 0, 96, 8, 150, 104, "green2")
-    b.box(-358, 0, 96, 4, 120, 84, "green")
-    for s in (-1, 1):
-        b.box(-356, s*104, 122, 8, 18, 16, "red")
-        b.box(-360, s*60, 30, 16, 30, 8, "metal")
-    # side firing ports
-    for s in (-1, 1):
-        for x in (-150, -30, 90):
-            b.box(x, s*143, 122, 42, 6, 26, "dark")
     b.write_bin("BTRHull")
     return b.build()
 
@@ -216,29 +285,35 @@ def build_hull():
 # ---------------------------------------------------------------- turret
 def build_tower():
     b = Builder("BMPTower")
-    b.cyl("z", (0, 0, 4), 64, 5, "dark", 16)             # ring
-    # low conical body: r62 at the ring, r44 at the roof
+    b.cyl("z", (0, 0, 4), 58, 5, "dark", 16)             # ring
+    # low faceted body: r56 at the ring, r44 at the roof (BTR-80A profile)
     seg = 16
-    ring0 = [(62*math.cos(2*math.pi*i/seg), 62*math.sin(2*math.pi*i/seg), 8) for i in range(seg)]
-    ring1 = [(44*math.cos(2*math.pi*i/seg), 44*math.sin(2*math.pi*i/seg), 46) for i in range(seg)]
+    ring0 = [(56*math.cos(2*math.pi*i/seg), 56*math.sin(2*math.pi*i/seg), 8) for i in range(seg)]
+    ring1 = [(42*math.cos(2*math.pi*i/seg), 42*math.sin(2*math.pi*i/seg), 42) for i in range(seg)]
     for i in range(seg):
         j = (i + 1) % seg
         b.faces.append(([ring0[i], ring0[j], ring1[j], ring1[i]], "green"))
-    top = (0, 0, 46)
+    top = (0, 0, 42)
     bot = (0, 0, 8)
     for i in range(seg):
         j = (i + 1) % seg
         b.faces.append(([top, ring1[i], ring1[j]], "green"))     # +Z cap fan
         b.faces.append(([bot, ring0[j], ring0[i]], "green"))     # -Z cap fan
-    b.box(50, 0, 26, 26, 36, 28, "green2")               # gun mantlet
-    b.cyl("z", (-16, 26, 50), 20, 6, "green2", 12)      # commander cupola
-    b.cyl("z", (-16, 26, 57), 7, 3, "metal", 8)
-    b.cyl("z", (-20, -28, 49), 17, 4, "green2", 12)     # loader hatch
-    for s in (-1, 1):                                     # smoke dischargers
-        b.box(14, s*60, 24, 34, 16, 22, "dark")
-        for k in range(3):
-            b.cyl("x", (32, s*60 + (k-1)*11, 28), 4.5, 8, "metal", 8)
-    b.box(-44, 0, 30, 10, 40, 16, "dark")               # rear bustle rack
+    # gun mantlet RIGHT of the centreline (-Y = vehicle right)
+    b.box(44, -16, 24, 30, 30, 26, "green2")
+    b.cyl("x", (56, -16, 24), 10, 6, "dark", 10)                # mantlet collar
+    # smoke dischargers: four tubes on the turret front-LEFT, angled out
+    b.box(26, 34, 26, 30, 22, 20, "dark")
+    for k in range(4):
+        b.cyl("x", (44, 26 + k*6, 30 + (k % 2)*6), 5, 9, "metal", 8)
+    # commander cupola left-rear with the lid flapped open
+    b.cyl("z", (-14, 22, 46), 18, 6, "green2", 12)
+    b.slab((-30, 0, 52), (2, 0, 52), (2, 0, 74), (-30, 0, 74), 12, 32, "green")
+    b.box(-14, 22, 50, 12, 26, 6, "dark")                      # periscope block
+    # loader hatch right-rear
+    b.cyl("z", (-20, -26, 45), 16, 4, "green2", 12)
+    # rear bustle rack
+    b.box(-46, 0, 28, 10, 44, 16, "dark")
     b.write_bin("BMPTower")
     return b.build()
 
@@ -246,11 +321,13 @@ def build_tower():
 # ---------------------------------------------------------------- gun
 def build_gun():
     b = Builder("BTRGun")
-    b.cyl("x", (8, 0, 0), 8, 10, "green2", 12)          # trunnion sleeve
-    b.cyl("x", (86, 0, 0), 4.5, 78, "metal", 10)        # 2A42 barrel
-    b.box(160, 0, 0, 18, 13, 13, "dark")                # muzzle brake
-    b.cyl("x", (44, -16, -2), 3, 26, "metal", 8)        # coaxial PKT
-    b.box(20, -16, -2, 16, 10, 10, "dark")
+    b.cyl("x", (6, 0, 0), 9, 11, "green2", 12)          # trunnion sleeve
+    b.cyl("x", (30, 0, 0), 7, 12, "dark", 10)           # thermal sleeve
+    b.cyl("x", (78, 0, 0), 5.5, 40, "metal", 10)        # 2A42 barrel
+    b.cyl("x", (52, 0, 0), 7, 8, "dark", 10)            # sleeve step
+    b.cyl("x", (120, 0, 0), 7, 9, "dark", 10)           # muzzle brake
+    b.cyl("x", (34, 16, -3), 2.5, 22, "metal", 8)       # coaxial PKT
+    b.box(16, 16, -3, 18, 10, 10, "dark")
     b.write_bin("BTRGun")
     return b.build()
 
@@ -263,9 +340,9 @@ gun = build_gun()
 
 # place the pivots exactly as the C++ rig does, for the preview
 tower.parent = hull
-tower.location = (40, 0, 168)
+tower.location = (30, 0, 170)
 gun.parent = tower
-gun.location = (58, 0, 26)
+gun.location = (52, -16, 24)
 gun.rotation_euler = (0, math.radians(-4), 0)
 
 # ---- preview scene
