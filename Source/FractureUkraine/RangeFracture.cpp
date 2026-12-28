@@ -127,7 +127,7 @@ void ARangeGameMode::Release(int32 Index)
     auto& P=Pieces[Index];
     if(P.Loose||!IsValid(P.Mesh))return;
     P.Loose=true;
-    P.Mesh->SetSimulatePhysics(true);
+    P.Mesh->ComponentTags.Add(TEXT("Rubble"));P.Mesh->SetSimulatePhysics(true);
     P.Mesh->WakeAllRigidBodies();
 }
 
@@ -137,7 +137,7 @@ void ARangeGameMode::Chip(const FTransform& Pose,FVector Kick)
     D->SetActorRotation(Pose.GetRotation());
     auto* M=D->GetStaticMeshComponent();
     M->SetMaterial(0,Paint(0x978878));
-    M->SetSimulatePhysics(true);
+    M->ComponentTags.Add(TEXT("Rubble"));M->SetSimulatePhysics(true);
     M->SetPhysicsLinearVelocity(Kick);
     M->SetPhysicsAngularVelocityInDegrees(Kick*.72);
     Debris.Add(D);
@@ -196,8 +196,10 @@ void ARangeGameMode::Collapse()
 
 void ARangeGameMode::Impact(UPrimitiveComponent* Hit,FVector Point,FVector Direction)
 {
+    if(HitCar(Hit,Direction)||StrikeSteel(Hit,Point,Direction)||DamageHouse(Hit,Point,Direction))return;
     const int I=Pieces.IndexOfByPredicate([Hit](const FRangePiece& P){return P.Mesh==Hit;});
     if(I==INDEX_NONE){Status=TEXT("Попадание вне каркаса");return;}
+    Cue(3,.5f);
     auto& P=Pieces[I];
     if(P.Post>=0){
         const auto Transform=Hit->GetComponentTransform();
@@ -267,4 +269,146 @@ void ARangeGameMode::LoadState()
     }
     for(const auto& T:S->Rubble)Chip(T,FVector::ZeroVector);
     Status=TEXT("Загружено");
+}
+
+void ARangeGameMode::BreakFallingSlabs()
+{
+    const bool CanSplit=CityChips.Num()<=BudgetChips()*.78;
+    int Budget=3;
+    for(int I=DustSamples.Num()-1;I>=0;I--){
+        auto& Item=DustSamples[I];
+        auto* Mesh=Item.Piece.Get();
+        if(!Mesh||!Mesh->IsAnyRigidBodyAwake()){DustSamples.RemoveAtSwap(I);continue;}
+        double Down=-Mesh->GetPhysicsLinearVelocity().Z;
+        if(Item.Previous>430&&Item.Previous-Down>305){
+            if(Budget>0){
+                DustAt(Mesh->GetComponentLocation(),Item.Brick,FMath::Clamp(float(Item.Previous*.001),.86f,1.32f));
+                Budget--;
+            }
+            DustSamples.RemoveAtSwap(I);
+        }else Item.Previous=Down;
+    }
+    for(int Id:ActiveHouses)for(auto& Part:Houses[Id].Parts){
+        if(!Part.Loose||!Part.Body||Part.LastFall<0)continue;
+        const FVector Speed=Part.Body->GetPhysicsLinearVelocity();
+        const double Fall=FMath::Max(0.,-Speed.Z);
+        if(Part.LastFall>370&&Part.LastFall-Fall>275&&Budget>0){
+            const FVector ImpactPoint=Part.Body->GetComponentLocation()-FVector(0,0,Part.Body->Bounds.BoxExtent.Z);
+            DustAt(ImpactPoint,Part.Brick(),FMath::Clamp(float(Part.LastFall/650.),1.35f,2.15f));
+            if(!CanSplit){Part.LastFall=Fall;--Budget;continue;}
+            FRandomStream R(Id+CityChips.Num()*19);
+            FracturePart(Part,ImpactPoint,FVector(0,0,24),R,R.RandRange(7,14));
+            --Budget;
+        }else Part.LastFall=Fall;
+    }
+}
+
+void ARangeGameMode::FracturePart(FCityPart& P,FVector Point,FVector Kick,FRandomStream& Random,int Count)
+{
+    if(!P.Body||P.Outline.Num()<3)return;
+    if(Profile==0)Count=FMath::Max(4,Count*2/3);
+    const auto Pose=P.Body->GetComponentTransform();
+    const FVector N=P.Extrusion.GetSafeNormal();
+    const FVector U=(P.Outline[1]-P.Outline[0]).GetSafeNormal();
+    const FVector V=N^U;
+    auto Project=[&](FVector X){return FVector2D(X|U,X|V);};
+    auto Lift=[&](FVector2D Q){return Pose.TransformPosition(U*Q.X+V*Q.Y);};
+    const FVector E=Pose.TransformVectorNoScale(P.Extrusion);
+    FOutline Border,Sites;
+    FBox2D Bounds(ForceInit);
+    for(auto X:P.Outline){const auto Q=Project(X);Border.Add(Q);Bounds+=Q;}
+    const FVector2D Focus=Project(Pose.InverseTransformPosition(Point));
+    for(int K=0;K<Count*24&&Sites.Num()<Count;K++){
+        FVector2D Q(Random.FRandRange(Bounds.Min.X,Bounds.Max.X),Random.FRandRange(Bounds.Min.Y,Bounds.Max.Y));
+        if(K%3==1)Q=Q*.34+Focus*.66;
+        if(Count>24&&K%3==2)Q=Focus+FVector2D(Random.FRandRange(-43,43),Random.FRandRange(-43,43));
+        if(!Contains(Border,Q))continue;
+        bool Close=false;
+        for(auto A:Sites)if((Q-A).SizeSquared()<64)Close=true;
+        if(!Close)Sites.Add(Q);
+    }
+    if(!Sites.Num())Sites.Add(FVector2D::ZeroVector);
+    const auto Inherited=P.Body->GetPhysicsLinearVelocity();
+    HouseBodies.Remove(P.Body);
+    P.Body->GetOwner()->Destroy();P.Body=nullptr;P.Loose=true;
+    for(int I=0;I<Sites.Num();I++){
+        for(int Patch=0;Patch<FMath::Max(1,P.Solids.Num());Patch++){
+        FOutline Cell;
+        if(P.Solids.IsEmpty())Cell=Border;
+        else for(auto X:P.Solids[Patch])Cell.Add(Project(X));
+        for(int J=0;J<Sites.Num()&&Cell.Num()>=3;J++)
+            if(I!=J)Cell=Bisect(Cell,Sites[I],Sites[J]);
+        if(Cell.Num()<3)continue;
+        FVector2D Mid=FVector2D::ZeroVector;
+        for(auto Q:Cell)Mid+=Q;
+        Mid/=Cell.Num();
+        const auto Center=Lift(Mid);
+        TArray<FVector> Points,Normals,Hull;
+        TArray<int32> Indices;
+        auto Face=[&](FVector A,FVector B,FVector C){
+            const int Base=Points.Num();
+            const FVector Normal=((C-A)^(B-A)).GetSafeNormal();
+            Points.Append({A,B,C});Normals.Append({Normal,Normal,Normal});Indices.Append({Base,Base+1,Base+2});
+        };
+        double Area=0;
+        TArray<FVector> Ridge;
+        for(auto Q:Cell){
+            const FVector Local=Lift(Q)-Center;
+            Ridge.Add(Local*Random.FRandRange(.79f,.985f)+E*Random.FRandRange(-.52f,.52f));
+        }
+        for(int K=0;K<Cell.Num();K++){
+            const FVector A=(Lift(Cell[K])-Center)*.988,B=(Lift(Cell[(K+1)%Cell.Num()])-Center)*.988;
+            Area+=(A^B).Size()*.5;
+            Hull.Add(A+E);Hull.Add(A-E);
+            Face(E,B+E,A+E);Face(-E,A-E,B-E);
+        }
+        if(Area<24)continue;
+        const int Skin=Points.Num();
+        for(int K=0;K<Cell.Num();K++){
+            int J=(K+1)%Cell.Num();
+            FVector A=Hull[K*2],B=Hull[J*2],C=Hull[J*2+1],D=Hull[K*2+1];
+            Face(D,Ridge[K],Ridge[J]);Face(D,Ridge[J],C);
+            Face(Ridge[K],A,B);Face(Ridge[K],B,Ridge[J]);
+        }
+        auto* OwnerActor=GetWorld()->SpawnActor<AActor>();
+        auto* M=NewObject<UProceduralMeshComponent>(OwnerActor);
+        OwnerActor->SetRootComponent(M);
+        M->SetMobility(EComponentMobility::Movable);
+        M->bUseComplexAsSimpleCollision=false;
+        M->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+        M->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+        M->SetCollisionResponseToChannel(ECC_Vehicle,ECR_Ignore);
+        M->RegisterComponent();M->SetWorldLocation(Center);
+        auto Section=[&](int Slot,int Begin,int End,uint32 Color){
+            TArray<FVector> Vtx,Nrm;TArray<int> Idx;
+            Vtx.Append(Points.GetData()+Begin,End-Begin);Nrm.Append(Normals.GetData()+Begin,End-Begin);
+            for(int J=Begin;J<End;J++)Idx.Add(J-Begin);
+            M->CreateMeshSection(Slot,Vtx,Idx,Nrm,{},{},{},false);M->SetMaterial(Slot,Paint(Color));
+        };
+        Section(0,0,Skin,P.Tint);
+        Section(1,Skin,Points.Num(),P.Brick()?0x865549:P.Post()?0x8a8982:0x978878);
+        M->AddCollisionConvexMesh(Hull);
+        M->SetMassOverrideInKg(NAME_None,FMath::Clamp(Area*E.Size()*.0046,4.,25000.),true);
+        M->ComponentTags.Add(TEXT("Rubble"));M->SetSimulatePhysics(true);
+        const double Scatter=FMath::Clamp(43./FMath::Sqrt(Area),.41,1.8);
+        M->SetAngularDamping(.58f);
+        M->SetPhysicsLinearVelocity(Inherited+Kick*.78+((Center-Point).GetSafeNormal()*Random.FRandRange(65,168)+Random.VRand()*48)*Scatter);
+        M->SetPhysicsAngularVelocityInDegrees(Random.VRand()*Random.FRandRange(50,206)*Scatter);
+        if(!P.Brick()&&Area>(P.Post()?510:2100)&&I%3==0&&Bars.Num()<BudgetChips()/2){
+            // Bent, exposed reinforcement follows the shard in its local space.
+            FVector End=(Hull[0]+Hull[1])*.5;
+            FVector Tangent=End.GetSafeNormal();
+            FVector Tip=End+Tangent*Random.FRandRange(18,46);
+            auto Rod=[&](FVector A,FVector B){
+                auto* Bar=Detail(M,(A+B)*.5,{2.3,2.3,(B-A).Size()},0x614534,true);
+                Bar->SetActorRelativeRotation(FRotationMatrix::MakeFromZ(B-A).Rotator());
+                Bars.Add(Bar);
+            };
+            Rod(End-Tangent*6,Tip);
+            Rod(Tip,Tip+Tangent*13+E.GetSafeNormal()*Random.FRandRange(-17,17));
+        }
+        if(I%8==0&&DustSamples.Num()<64)DustSamples.Add(FDebrisSample{M,0,P.Brick()});
+        CityChips.Add(OwnerActor);
+        }
+    }
 }

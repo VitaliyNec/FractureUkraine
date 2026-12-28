@@ -9,3 +9,4 @@ DerivedDataCache/
 .idea/
 Backups/
 node_modules/
+Build/
