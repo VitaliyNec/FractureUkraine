@@ -1,44 +1,44 @@
 # FRACTURE: Ukraine
 
-Одиночная тактическая игра от первого лица. Цель первой кампании — художественная история украинского подразделения в Мариуполе весной 2022 года. Союзниками и противниками управляет ИИ. Планируем единый открытый мир с сохраняемыми разрушениями. [Визуальный ориентир](Docs/Concept.png) показывает вымышленную промышленную локацию.
+A single-player tactical first-person game. The goal of the first campaign is an artistic story of a Ukrainian unit in Mariupol in spring 2022. Allies and adversaries are AI-controlled. We plan a single open world with persistent destruction. [The visual reference](Docs/Concept.png) shows a fictional industrial location.
 
-## 0.6.1 · Браузерный полигон
+## 0.6.1 · Browser range
 
-Откройте Preview/index.html в браузере с WebGL. «Демо-выстрел» сбрасывает сцену и запускает повторяемый выстрел с замедлением ×4. В режиме танка наведите мышь на здание или землю. ЛКМ стреляет, удержание повторяет выстрелы, ПКМ вращает камеру, колесо меняет масштаб. Снаряд проверяет ближайшее столкновение по отрезку движения. Попадание отделяет поражённый фрагмент, а обломки движутся под действием игровой физики. Скорость и повреждения условны. Пик контакта показывает оценку для столкновений тел, не энергию снаряда. Сохранение доступно после попадания. Для прежнего управления переключите «Режим · танк» на ручной. Плиты и опоры падают под действием гравитации. Поворот мышью, масштаб колёсиком. Можно замедлить время, поставить на паузу и сохранить движение. Загрузка ставит сцену на паузу. Старые сохранения схемы остаются отдельно.
+Open Preview/index.html in a WebGL-capable browser. "Demo shot" resets the scene and runs a repeatable shot with ×4 slowdown. In tank mode, point the mouse at a building or the ground. Left click fires, holding repeats shots, right click rotates the camera, the wheel changes zoom. The shell checks the nearest collision along the segment of motion. A hit detaches the struck fragment, and debris moves under game physics. Speeds and damage are approximate. The contact peak shows an estimate for body collisions, not shell energy. Saving is available after a hit. For the old controls, switch "Mode · tank" to manual. Slabs and columns fall under gravity. Mouse to rotate, wheel to zoom. You can slow time, pause, and save the motion. Loading pauses the scene. Old scheme saves are kept separately.
 
-Cannon-es моделирует контакт свободно стоящих твёрдых тел. Каркас оседает под действием g = 9,81 м/с² при шаге 1/120 с. Плотность бетона в модели 2,4 т/м³. Щелчок раскалывает колонну по наклонным плоскостям с сохранением массы, центра масс и поля скоростей. У плит ослабляются связи. Первый щелчок не добавляет толчка. Повторный щелчок по любому блоку этой колонны дробит четыре блока на 32 части и задаёт им встречные импульсы. Для зазора линейные размеры мелких обломков уменьшены на 10% с сохранением массы. Скорость на панели — текущая наибольшая вертикальная скорость вниз. Пик энергии — оценка для одного контакта по нормальной скорости сближения и эффективной массе с учётом вращения. Этот показатель помогает моделировать повреждение деформированных связей и не даёт суммарную энергию обрушения. В каждой плите 13–16 выпуклых фрагментов разной массы и формы. «Заново» генерирует новую диаграмму Вороного для каждого этажа. Нагрузка определяет, какие из заранее построенных границ разрушатся. Сколы на гранях визуальные. Высота плиты усредняется по площади. Разница наклона и смещение соседних секций вызывают трещины. После трещины более мягкая связь моделирует действие стальной арматуры до разрыва. Кнопка «Арматура» показывает сетку. Первый щелчок по целой секции повреждает бетон по её краям, повторный обрывает ослабленные связи. Пороги условные, отдельные стержни показаны графически. Сохранения 0.2–0.4 хранятся отдельно. 
+Cannon-es models contact between free-standing rigid bodies. The frame settles under g = 9.81 m/s² at a 1/120 s step. Concrete density in the model is 2.4 t/m³. A click splits a column along inclined planes, preserving mass, center of mass, and the velocity field. Slab connections weaken. The first click adds no impulse. A second click on any block of that column shatters four blocks into 32 pieces and gives them opposing impulses. For clearance, small debris linear dimensions are reduced by 10% while mass is preserved. The speed on the panel is the current maximum downward vertical speed. The energy peak is an estimate for a single contact from the closing normal speed and the effective mass including rotation. This measure helps model damage of deformed connections and does not give the total collapse energy. Each slab holds 13–16 convex fragments of different mass and shape. "Reset" generates a new Voronoi diagram for each floor. The load determines which of the pre-built boundaries will fail. Chips on the faces are visual. Slab height is averaged over the area. Differences in tilt and offset between neighboring sections cause cracks. After a crack, the softer connection models the action of steel rebar until rupture. The "Rebar" button shows the grid. The first click on an intact section damages the concrete along its edges, a second click breaks the weakened connections. Thresholds are approximate; individual bars are shown graphically. Saves 0.2–0.4 are stored separately.
 
-Для пересборки браузерной версии из Tools/Renderer выполните
+To rebuild the browser version from Tools/Renderer run
 
     npm ci
     npx esbuild main.mjs --bundle --minify --outfile=../../Preview/range.js
 
-## Сборка Windows
+## Windows build
 
-Проверена сборка FractureUkraineEditor Win64 Development с UE 5.9.0, MSVC 14.52 и SDK 10.0.26100.0. Для запуска собранного полигона откройте Start-Range.cmd. По умолчанию движок находится в %USERPROFILE%\Epic Games\UE_5.9. Для пересборки и запуска из корня проекта используйте PowerShell
+Verified build of FractureUkraineEditor Win64 Development with UE 5.9.0, MSVC 14.52 and SDK 10.0.26100.0. To run the built range, open Start-Range.cmd. By default the engine is expected at %USERPROFILE%\Epic Games\UE_5.9. To rebuild and run from the project root use PowerShell
 
     .\Tools\Run.ps1
 
-Параметр -BuildOnly отключает запуск после сборки. -EngineRoot задаёт другую папку движка. -SmokeTest запускает три выстрела без графики. Для сохранения кадров в Saved/Screenshots/WindowsEditor используйте -game -RangeCapture. В редакторе нажмите Play. Полигон создаётся на карте Entry в начале игры.
+The -BuildOnly flag skips launching after the build. -EngineRoot points to another engine folder. -SmokeTest runs three shots without graphics. To save frames to Saved/Screenshots/WindowsEditor use -game -RangeCapture. In the editor, press Play. The range is created on the Entry map at game start.
 
-## Танк и разрушения в UE 5.9
+## Tank and destruction in UE 5.9
 
-- F восстанавливает демонстрационный каркас и запускает три выстрела. T переключает замедление ×4.
-- ЛКМ стреляет в направлении курсора, удержание повторяет выстрелы. ПКМ управляет обзором, WASD перемещает камеру, Home возвращает стартовый вид.
-- M переключает танк и прямое повреждение. R создаёт новый каркас. K и L сохраняют и загружают положение частей и обломков в отдельном слоте v2. Скорости, оборванные связи и декоративные стержни в сохранение не входят.
-- У плит 19 выпуклых частей. Связанные участки опираются на колонны по упрощённому правилу диагональной пары. После потери опоры включается физика Chaos с разрывными соединениями. Прямое попадание отделяет часть плиты или дробит колонну на 24 куска. Снаряд и пороги разрушения условные. Танк и окружение декоративные, без коллизий.
+- F restores the demo frame and runs three shots. T toggles ×4 slowdown.
+- Left click fires toward the cursor, holding repeats shots. Right click controls the view, WASD moves the camera, Home returns to the starting view.
+- M toggles tank and direct damage. R creates a new frame. K and L save and load part and debris positions in a separate v2 slot. Velocities, broken connections and decorative bars are not saved.
+- Slabs have 19 convex pieces. Connected sections rest on columns by a simplified diagonal-pair rule. After losing support, Chaos physics with breakable constraints takes over. A direct hit detaches a slab piece or shatters a column into 24 chunks. The shell and destruction thresholds are approximate. The tank and surroundings are decorative, without collisions.
 
-[Начало](Docs/TankReady.png) · [Пролом](Docs/TankImpact.png) · [Обрушение](Docs/TankCollapse.png)
+[Start](Docs/TankReady.png) · [Breach](Docs/TankImpact.png) · [Collapse](Docs/TankCollapse.png)
 
-## Проверки и продолжение
+## Tests and continuation
 
     node Tools/test.cjs
 
-Для тестов браузерной модели нужны зависимости Tools/Renderer и Node.js 24. Браузер и UE используют разные физические модели.
+Browser-model tests require the Tools/Renderer dependencies and Node.js 24. The browser and UE use different physics models.
 
-Резервная копия Git хранит зафиксированные версии. Для обновления после коммита используйте новое имя файла.
+The Git backup stores pinned versions. To update after a commit, use a new file name.
 
     git bundle create Backups/next.bundle --all
     git bundle verify Backups/next.bundle
 
-Копию на том же диске можно использовать для восстановления репозитория, но при поломке диска она тоже будет потеряна.
+A copy on the same disk can be used to restore the repository, but it will be lost too if the disk fails.
