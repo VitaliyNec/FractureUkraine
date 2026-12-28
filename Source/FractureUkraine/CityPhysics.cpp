@@ -549,6 +549,7 @@ void ARangeGameMode::ResetCity()
     if(Missile)Missile->SetActorHiddenInGame(true);
     Ammo=30;Reserve=120;Health=100;MagazineTime=0;RifleDelay=0;
     if(Opponent)ResetRival();
+    if(BTRRoot)ResetBTR();
     for(auto& G:Guards)HideGuard(G);
     GuardTimer=0;ArmorHits=0;HitGlow=0;DisabledGuards=0;
     RestoreTrees();

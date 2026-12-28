@@ -56,7 +56,7 @@ void ARangeGameMode::BeginPlay()
     Box(FVector(0,0,-90), FVector(1100000,1100000,100))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x898868));
     Box(FVector(0,0,-55), FVector(6100,5700,100))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x464f55));
     Box(FVector(0,0,-2.5),FVector(1800,1600,5))->GetStaticMeshComponent()->SetMaterial(0,Paint(0x858888));
-    BuildTank();StartAudio();InitGuards();BuildRival();
+    BuildTank();StartAudio();InitGuards();BuildRival();BuildBTR();
     InitStreet();
     if(FParse::Param(FCommandLine::Get(),TEXT("CrossingCapture"))||FParse::Param(FCommandLine::Get(),TEXT("KerbCapture"))){CrossTime=0;Duel=Hostiles=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("FarCapture"))){FarTime=0;Duel=Hostiles=false;}
@@ -104,6 +104,7 @@ void ARangeGameMode::BeginPlay()
     if(FParse::Param(FCommandLine::Get(),TEXT("OptionsCapture")))OptionsTest=0;
     if(FParse::Param(FCommandLine::Get(),TEXT("SoftCapture"))){SoftTest=0;Duel=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("Drive25Capture"))){Frame25=0;Duel=Hostiles=false;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("BTRCapture")))BTRTest=0;
     Park25();
     UpdateOptions(false);
     if(FarTime>=0&&FParse::Param(FCommandLine::Get(),TEXT("High25"))){Profile=2;DistanceIndex=2;UpdateOptions(false,true);}
@@ -156,6 +157,7 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     StepArms(DeltaSeconds);
     if(AAHold>0&&(OnFoot||!Following))MovingAA(DeltaSeconds);
     if(Frame25>=0){TestDrive25();return;}
+    if(BTRTest>=0){TestBTR(DeltaSeconds);return;}
     if(FreePlay&&Driver25<0&&!OnFoot&&PC->WasInputKeyJustPressed(EKeys::X)){
         ResetCity();Rebuild(42);East25=true;StartWorks();
     }
@@ -166,12 +168,12 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     if(FreePlay&&PC->WasInputKeyJustPressed(EKeys::E))ToggleFoot();
     if(Driver25>=0){
         Drive25(DeltaSeconds);
-        WaveBanner(DeltaSeconds);UpdateRival(DeltaSeconds);AdvanceShot(DeltaSeconds);
+        WaveBanner(DeltaSeconds);UpdateRival(DeltaSeconds);UpdateBTR(DeltaSeconds);AdvanceShot(DeltaSeconds);
         UpdateTrees(DeltaSeconds);UpdateAudio(DeltaSeconds);UpdateGuards(DeltaSeconds);
         return;
     }
     if(FreePlay&&OnFoot){
-        WaveBanner(DeltaSeconds);UpdateRival(DeltaSeconds);AdvanceShot(DeltaSeconds);
+        WaveBanner(DeltaSeconds);UpdateRival(DeltaSeconds);UpdateBTR(DeltaSeconds);AdvanceShot(DeltaSeconds);
         const double BeginForest=FPlatformTime::Seconds();
     UpdateTrees(DeltaSeconds);
     if(FarTime>1)ForestPeak=FMath::Max(ForestPeak,1000*(FPlatformTime::Seconds()-BeginForest));UpdateAudio(DeltaSeconds);UpdateGuards(DeltaSeconds);
@@ -200,6 +202,7 @@ void ARangeGameMode::Tick(float DeltaSeconds)
             if(Duel)HideRivalStart();}
     }
     UpdateRival(DeltaSeconds);
+    UpdateBTR(DeltaSeconds);
     if(DamageClock>=0){
         DamageClock+=FMath::Min(DeltaSeconds,.05f);
         if(TestBarrier&&DamageClock>.95f){

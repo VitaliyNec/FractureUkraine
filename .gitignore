@@ -10,3 +10,4 @@ DerivedDataCache/
 Backups/
 node_modules/
 Build/
+Release/

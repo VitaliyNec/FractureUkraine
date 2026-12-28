@@ -400,6 +400,8 @@ void ARangeGameMode::LoadSceneMesh(const TCHAR* Name,USceneComponent* Pivot)
                 Material->SetScalarParameterValue(TEXT("Pattern"),Camouflage?(Fabric?.72f:1.f):((Color==0x414235||Color==0x32342c)?.37f:0.f));
                 if(FCString::Strncmp(Name,TEXT("Rival"),5)==0)
                     RivalPaint.Add(Material,FLinearColor::FromSRGBColor(FColor(Dye>>16,(Dye>>8)&255,Dye&255)));
+                else if(FCString::Strncmp(Name,TEXT("BTR"),3)==0)
+                    BTRPaint.Add(Material,FLinearColor::FromSRGBColor(FColor(Dye>>16,(Dye>>8)&255,Dye&255)));
             }
         }
         Geometry->SetMaterial(Section++,Material);

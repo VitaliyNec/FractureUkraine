@@ -248,6 +248,7 @@ void ARangeGameMode::AdvanceShot(float Delta)
                 }
             }
             if(Opponent&&H.GetActor()==Opponent->GetOwner())HitRival(Blast,H.ImpactNormal);
+            else if(BTRHP>0&&H.GetActor()==BTRActor)HitBTR(Blast,H.ImpactNormal);
             else Impact(H.GetComponent(),Blast,Velocity.GetSafeNormal());
             Flying=false;
         }else if(FlightAge>3.5f){Flying=false;Status=TEXT("Промах");}
