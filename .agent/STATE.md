@@ -1,7 +1,34 @@
-# FractureUkraine — project state (checkpoint 2026-12-28, BTR-80 photo-accurate v2 + doctrine AI)
+# FractureUkraine — project state (checkpoint 2026-12-28, vehicle ground/E/W-S bug fix pass)
 
 Task history: Soviet facade pass (DONE, released) → BTR-80 enemy APC v1 (DONE) →
-photo-accurate BTR-80 v2 + non-suicidal doctrine (DONE, this pass).
+photo-accurate BTR-80 v2 + non-suicidal doctrine (DONE) → vehicle bug-fix pass (DONE, this pass).
+
+## Vehicle bug-fix pass — DONE (2026-12-28)
+- User report (screenshot): parked cars hang in air; tank "drives sideways" on W/S;
+  E does not enter the vehicle. Root causes found with a numeric headless probe
+  (`-FixCapture`, `Source/FractureUkraine/HullFix.cpp`, logs `FixGround/FixProbe/
+  FixTankFwd/FixTankRev/FixEnter/FixCarFwd/FixCarRev/HullFixTest`):
+  1. FLOATING: yard/dirt ground has no road triangles → `PavementZ` = -40 fallback while
+     `Park25()` hard-coded parked cars at Z=-5 → ~34 cm hover. Fix: snap `P.Z=RoadHeight(P,Q)`
+     in `Park25()`; tank street start now uses `RoadHeight` too (was hard-coded -39 vs road -9,
+     a 30 cm sink that jumped on first Drive); BTR duel spawn snapped via `RoadHeight`.
+  2. SIDEWAYS: drivetrain math is straight (lat=0.000 both tank and car) — the perception bug
+     is the chase camera keeping the mouse `Orbit` offset while driving. Fix: while
+     `Following` and Gas!=0, `Orbit` interpolates back to 0 at 240°/s (`RangeGameMode.cpp`).
+  3. E: boarding radius for cars was 365 cm (too tight next to the 485 cm tank radius) and
+     the tank-proximity check ran before the car check with a confusing status. Fix:
+     `Nearby25` radius 520; `ToggleFoot()` now checks tank proximity first (matches the
+     "E В танк" hint), falls back to a car, status "Подойдите к танку или машине".
+  4. BONUS real bug: a car pressed against a wall could never reverse (stationary sweep
+     overlap blocked every step). `WheelStep25` now blocks only when moving forward or when
+     the overlap lies behind us (`Blocked` in Driver25.cpp).
+- Verification: `HullFixTest PASS gap=0.9 tankGap=0.0 road=-9.0 fwd=1 lat=0.000 len=289
+  rev=1 lat2=0.000 enter=1 clat=0.000 crev=1 tankEnter=1`; regressions re-run:
+  `BTRTest PASS moved=1 aim=1 stand=1 shots=6 armorHits=6 hull=28 dead=1 aimmax=1.00`,
+  `RangeSmokeTest PASS pieces=69 debris=48 roof fallen=19`. Ground truth numbers:
+  asphalt -5.9/-9, yard dirt -39/-40 (base RoadBed floor -40); RoadHeight is the authority.
+- Note: a car that crashes >590 cm/s loses wheels (`C.Missing` bits, Metal.cpp) and then
+  cannot be driven by design — the Fix test keeps its forward run short to stay crash-free.
 Release v0.6.1 published: https://github.com/VitaliyNec/FractureUkraine/releases/tag/v0.6.1
 (github.com/VitaliyNec/FractureUkraine, branch main; gh CLI broken — `read:org` scope
 missing, uploads go through REST API + uploads.github.com).

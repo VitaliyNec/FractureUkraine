@@ -436,9 +436,13 @@ private:
     void Drive25(float Dt);
     void Park25();
     void TestDrive25();
-    int Frame25=-1;
+    void TestFix(float);
+    int FixTest=-1,FixPhase=0,Frame25=-1;
     double RideZ25=0,Spring25=0,GroundPitch25=0,GroundRoll25=0,CameraYaw25=0;
     bool Pass25=true;
+    double FixGap=0,FixTankGap=0,FixRoadTank=0,FixLat=0,FixLat2=0,FixLen=0,FixCLat=0;
+    int FixFwd=0,FixBwd=0,FixEnter=0,FixCRev=0,FixTankEnter=0;
+    FVector FixP0Save=FVector::ZeroVector,FixDirSave=FVector::ZeroVector;
     FVector Trip25;
     struct FStrike21 {
         double Dist=20000;

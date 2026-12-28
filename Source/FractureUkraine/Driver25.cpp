@@ -18,6 +18,7 @@ void ARangeGameMode::Park25()
             if(C.Span!=0||C.HalfZ!=Type)continue;
             for(int Y:{790,1150,1550,2100}){
                 FVector P(-2348+(Type==81?330:-330),-4860+Y,-5);
+                P.Z=RoadHeight(P,Q);
                 FVector M=P+FVector(0,0,108);
                 if(Cars.ContainsByPredicate([&](const FStreetCar& V){return &C!=&V&&FVector::Dist2D(P,V.Pos)<505;}))continue;
                 if(GetWorld()->SweepTestByChannel(M,M,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeBox(FVector{92,222,69}),Q))continue;
@@ -31,7 +32,7 @@ void ARangeGameMode::Park25()
 
 int ARangeGameMode::Nearby25() const
 {
-    double Best=365;
+    double Best=520;
     int Pick=-1;
     FCollisionQueryParams Q;Q.AddIgnoredActor(GetWorld()->GetFirstPlayerController()->GetPawn());
     for(int I=0;I<Cars.Num();++I){
@@ -85,7 +86,10 @@ void ARangeGameMode::WheelStep25(double Dt,double Gas,double Turn,bool Brake)
     FHitResult H;const FVector Lift=Up*(C.HalfZ+17);
     const FVector T=HullRoot->GetComponentTransform().InverseTransformPositionNoScale(Next);
     bool Hit=GetWorld()->SweepSingleByChannel(H,C.Pos+Lift,Next+Lift,D.Rotation().Quaternion(),ECC_Visibility,FCollisionShape::MakeBox(FVector{220,93,C.HalfZ-23}),Q);
-    if(Hit||(FMath::Abs(T.X)<470&&FMath::Abs(T.Y)<300)||(OverWater(Next)&&PavementZ(Next)<-13)){
+    // A car pressed against a wall must still reverse: only block when moving forward,
+    // or when the overlap lies behind us (reversing into a rear obstacle).
+    const bool Blocked=Hit&&(CarMotion.Speed>=0||((H.ImpactPoint-C.Pos)|D)<0);
+    if(Blocked||(FMath::Abs(T.X)<470&&FMath::Abs(T.Y)<300)||(OverWater(Next)&&PavementZ(Next)<-13)){
         double Speed=FMath::Abs(CarMotion.Speed);
         if(Hit&&Speed>590)Deform(C,H.ImpactPoint,-D*FMath::Sign(CarMotion.Speed),Speed);
         CarMotion.Speed=CarMotion.Side=0;return;

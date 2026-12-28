@@ -260,10 +260,11 @@ void ARangeGameMode::ToggleFoot()
     const auto Base=HullRoot->GetComponentLocation();
     if(Driver25>=0){UseCar25();return;}
     if(OnFoot){
-        if(Health>0&&UseCar25())return;
         if(Health<=0&&FootTest<0&&!PC->WasInputKeyJustPressed(EKeys::BackSpace)&&!PC->WasInputKeyJustPressed(EKeys::R))return;
-        if(Health>0&&(FVector::Dist2D(FootEye,Base)>485||HullHP<=0)){
-            Status=HullHP?TEXT("Подойдите к танку"):TEXT("Танк уничтожен");return;
+        const bool NearTank=Health>0&&HullHP>0&&FVector::Dist2D(FootEye,Base)<=485;
+        if(!NearTank&&Health>0&&UseCar25())return;
+        if(Health>0&&(!NearTank||HullHP<=0)){
+            Status=HullHP?TEXT("Подойдите к танку или машине"):TEXT("Танк уничтожен");return;
         }
         AimBlend=0;
         PC->PlayerCameraManager->UnlockFOV();

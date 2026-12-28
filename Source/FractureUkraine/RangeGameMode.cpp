@@ -105,6 +105,7 @@ void ARangeGameMode::BeginPlay()
     if(FParse::Param(FCommandLine::Get(),TEXT("SoftCapture"))){SoftTest=0;Duel=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("Drive25Capture"))){Frame25=0;Duel=Hostiles=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("BTRCapture")))BTRTest=0;
+    if(FParse::Param(FCommandLine::Get(),TEXT("FixCapture"))){FixTest=0;Duel=Hostiles=false;}
     Park25();
     UpdateOptions(false);
     if(FarTime>=0&&FParse::Param(FCommandLine::Get(),TEXT("High25"))){Profile=2;DistanceIndex=2;UpdateOptions(false,true);}
@@ -158,6 +159,7 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     if(AAHold>0&&(OnFoot||!Following))MovingAA(DeltaSeconds);
     if(Frame25>=0){TestDrive25();return;}
     if(BTRTest>=0){TestBTR(DeltaSeconds);return;}
+    if(FixTest>=0){TestFix(DeltaSeconds);return;}
     if(FreePlay&&Driver25<0&&!OnFoot&&PC->WasInputKeyJustPressed(EKeys::X)){
         ResetCity();Rebuild(42);East25=true;StartWorks();
     }
@@ -350,6 +352,9 @@ void ARangeGameMode::Tick(float DeltaSeconds)
         if(Following){
             Gas=FMath::Clamp(Gas+float(PC->IsInputKeyDown(EKeys::W))-float(PC->IsInputKeyDown(EKeys::S)),-1.f,1.f);
             Steer=FMath::Clamp(Steer+float(PC->IsInputKeyDown(EKeys::D))-float(PC->IsInputKeyDown(EKeys::A)),-1.f,1.f);
+            // Recenter the chase camera behind the hull while driving, so the tank never
+            // reads as sliding sideways after a mouse orbit.
+            if(Gas!=0.f)Orbit=FMath::FInterpConstantTo(Orbit,0.f,DeltaSeconds,240.f);
             if(PC->IsInputKeyDown(EKeys::RightMouseButton)){
                 float DX=0,DY=0;PC->GetInputMouseDelta(DX,DY);
                 Orbit+=DX*.25;Elevation=FMath::Clamp(Elevation-DY*.23,-4.,63.);
@@ -466,11 +471,12 @@ void ARangeGameMode::StreetStart()
 {
     AtWorks=false;East25=false;
     SurfaceReady=false;DriveSpeed=0;Following=true;Orbit=0;Elevation=16;Zoom=1020;
-    HullRoot->SetWorldLocationAndRotation({-2348,-4860,-39},FRotator(0,-90,0));
-    Turret->SetWorldLocation({-2348,-4860,145});
+    const double SZ=RoadHeight(FVector{-2348,-4860,-39},FCollisionQueryParams());
+    HullRoot->SetWorldLocationAndRotation(FVector{-2348,-4860,SZ},FRotator(0,-90,0));
+    Turret->SetWorldLocation(FVector{-2348,-4860,SZ+184});
     Barrel->SetWorldLocation(Turret->GetComponentLocation());
     AimAt({-2348,-9800,155});
-    if(BTRRoot&&BTRHP>0)BTRRoot->SetWorldLocationAndRotation({-2560,-9400,-6},FRotator(0,90,0));
+    if(BTRRoot&&BTRHP>0){const FVector BP(-2560,-9400,-6);BTRRoot->SetWorldLocationAndRotation(FVector(BP.X,BP.Y,RoadHeight(BP,FCollisionQueryParams())),FRotator(0,90,0));}
     ChaseCamera();
     PrepareStreet();
     Status=TEXT("Танк готов  ·  W вперёд   ·   ПКМ обзор   ·   Колесо зум");
