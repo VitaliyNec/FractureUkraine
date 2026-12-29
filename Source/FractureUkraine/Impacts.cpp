@@ -154,6 +154,7 @@ void ARangeGameMode::RifleImpact(const FStrike21& Hit,FVector Eye)
                 if(FMath::Abs(Delta|Along)>105||FMath::Abs(Delta.Z)>105||FMath::Abs(Delta|N)>9)continue;
                 Old.Add(I,F.Paint);F.Paint=0x10161b;
             }
+            if(PlanId32==Hit.House)Cancel32();
             RenderBatch(BlockId[Hit.House],false);
         }else{
             // Locate the original pane so a corner hit also removes distant clipped

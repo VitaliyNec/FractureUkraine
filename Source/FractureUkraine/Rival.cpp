@@ -119,7 +119,7 @@ void ARangeGameMode::UpdateRival(float Dt)
 {
     Dt=FMath::Min(.05f,Dt);
     auto* PC=GetWorld()->GetFirstPlayerController();
-    const bool Enabled=Duel&&GuardClock<0&&RideClock<0&&CityClock<0&&TestDrive<0&&TestTime<0&&DemoTime<0;
+    const bool Enabled=!Protected30&&Duel&&GuardClock<0&&RideClock<0&&CityClock<0&&TestDrive<0&&TestTime<0&&DemoTime<0;
     if(Enabled!=TargetVisible||!Enabled){
         TargetVisible=Enabled;
         Opponent->GetOwner()->SetActorHiddenInGame(!Enabled);

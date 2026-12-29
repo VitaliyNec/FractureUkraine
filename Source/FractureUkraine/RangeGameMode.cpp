@@ -1,4 +1,6 @@
 #include "RangeGameMode.h"
+#include "InputKeyEventArgs.h"
+#include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -105,8 +107,14 @@ void ARangeGameMode::BeginPlay()
     if(FParse::Param(FCommandLine::Get(),TEXT("SoftCapture"))){SoftTest=0;Duel=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("Drive25Capture"))){Frame25=0;Duel=Hostiles=false;}
     if(FParse::Param(FCommandLine::Get(),TEXT("BTRCapture")))BTRTest=0;
+    if(FParse::Param(FCommandLine::Get(),TEXT("StraightCapture"))){
+        StartFrame=0;ReverseProbe=FParse::Param(FCommandLine::Get(),TEXT("ReverseProbe"));
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("FixCapture"))){FixTest=0;Duel=Hostiles=false;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("BoardCapture"))){BoardFrame=0;Duel=Hostiles=false;}
     Park25();
+    if(FParse::Param(FCommandLine::Get(),TEXT("WalkCapture"))){WalkFrame29=0;Duel=Hostiles=false;}
+    if(FParse::Param(FCommandLine::Get(),TEXT("WheelCapture"))){WheelFrame29=0;Duel=Hostiles=false;}
     UpdateOptions(false);
     if(FarTime>=0&&FParse::Param(FCommandLine::Get(),TEXT("High25"))){Profile=2;DistanceIndex=2;UpdateOptions(false,true);}
     if(FParse::Param(FCommandLine::Get(),TEXT("StructureCapture"))){StructureClock=0;Hostiles=Duel=false;}
@@ -123,6 +131,18 @@ void ARangeGameMode::ResetView()
 void ARangeGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    const double Real29=FPlatformTime::Seconds();
+    if(LastReal29>0&&Real29-LastReal29>.25&&Real29>SlowReport29){
+        SlowReport29=Real29+1;
+        UE_LOG(LogTemp,Warning,TEXT("FrameGap %.0fms foot=%d driver=%d hp=%d menu=%d"),(Real29-LastReal29)*1000,int(OnFoot),Driver25,Health,int(Options));
+    }
+    LastReal29=Real29;
+    if(!Options&&!AtWorks){Warm32();if(DeltaSeconds<.04f)PreparePanels31();}
+    if(Protected30){
+        const auto P=Cars.IsValidIndex(Driver25)?Cars[Driver25].Pos:OnFoot?FootEye:HullRoot->GetComponentLocation();
+        if(Shots!=Shots30||FVector::Dist2D(P,Base30)>2200||GuardClock>=0||DuelClock>=0||AtWorks)Protected30=false;
+    }
+    if(WalkFrame29>=0)CheckWalk29();
     SampleRate();
     if(MenuFrame>=0)TestDaylight();
     ServoAudio(DeltaSeconds);
@@ -157,8 +177,33 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     if(HandsTime>=0)TestHands(DeltaSeconds);
     StepArms(DeltaSeconds);
     if(AAHold>0&&(OnFoot||!Following))MovingAA(DeltaSeconds);
+    if(WheelFrame29>=0){CheckWheels29();return;}
     if(Frame25>=0){TestDrive25();return;}
     if(BTRTest>=0){TestBTR(DeltaSeconds);return;}
+    if(StartFrame>=0){
+        ++StartFrame;
+        const FKey Key=ReverseProbe?EKeys::S:EKeys::W;
+        if(StartFrame==2){
+            StartPoint=HullRoot->GetComponentLocation();
+            StartHeading=HullRoot->GetComponentRotation().Yaw;
+            PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,IE_Pressed,FPlatformTime::Cycles64()));
+        }
+        if(StartFrame>2){
+            const auto Delta=HullRoot->GetComponentLocation()-StartPoint;
+            const auto Forward=FRotator(0,StartHeading,0).Vector();
+            const double ProbeDistance=Delta|Forward;
+            const double Side=FMath::Abs(Delta|FVector(-Forward.Y,Forward.X,0));
+            const double Turn=FMath::Abs(FRotator::NormalizeAxis(HullRoot->GetComponentRotation().Yaw-StartHeading));
+            if(StartFrame%30==0)UE_LOG(LogTemp,Display,TEXT("StartProbe frame=%d key=%d travel=%.1f lateral=%.2f yaw=%.2f orbit=%.2f tracks=%d/%d hp=%d"),StartFrame,int(PC->IsInputKeyDown(Key)),ProbeDistance,Side,Turn,double(Orbit),PartHP[0],PartHP[1],HullHP);
+            if(StartFrame==60||StartFrame==180)FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("StartProbe%s%d.png"),ReverseProbe?TEXT("S"):TEXT("W"),StartFrame),true,false);
+            if(StartFrame<=120)StartOK&=Following&&Turn<.1&&Side<2&&PC->IsInputKeyDown(Key);
+            if(StartFrame==120)StartOK&=ProbeDistance*(ReverseProbe?-1:1)>250;
+            if(StartFrame==300){
+                UE_LOG(LogTemp,Display,TEXT("StartTest %s"),StartOK?TEXT("PASS"):TEXT("FAIL"));
+                FPlatformMisc::RequestExitWithStatus(false,StartOK?0:1);
+            }
+        }
+    }
     if(FixTest>=0){TestFix(DeltaSeconds);return;}
     if(FreePlay&&Driver25<0&&!OnFoot&&PC->WasInputKeyJustPressed(EKeys::X)){
         ResetCity();Rebuild(42);East25=true;StartWorks();
@@ -166,6 +211,34 @@ void ARangeGameMode::Tick(float DeltaSeconds)
     if(FreePlay&&Driver25<0&&!OnFoot&&PC->WasInputKeyJustPressed(EKeys::Z)){
         ResetCity();Rebuild(42);
         if(AtWorks)StreetStart();else StartWorks();
+    }
+    if(BoardFrame>=0){
+        ++BoardFrame;
+        if(BoardFrame==8&&OnFoot){
+            for(const auto& Car:Cars)if(!Car.Span&&!Car.Wreck&&!Car.Root->GetOwner()->IsHidden()&&FVector::Dist2D(Car.Pos,HullRoot->GetComponentLocation())<2400){
+                FootEye=Car.Pos+(FVector::UpVector^Car.Dir)*180+FVector(0,0,163);
+                PC->GetPawn()->SetActorLocation(FootEye);
+                if(Nearby25()>=0)break;
+            }
+        }
+        if(BoardFrame==3||BoardFrame==4||BoardFrame==10||BoardFrame==11)
+            PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),EKeys::E,
+                (BoardFrame==3||BoardFrame==10)?IE_Pressed:IE_Released,FPlatformTime::Cycles64()));
+        if(BoardFrame==16){
+            bool BoardOK=Driver25>=0&&!OnFoot;
+            for(bool Heavy:{false,true})for(int Hz:{30,60,120}){
+                FCarRide Rig;
+                Rig.Step(1./Hz,0,0,0,0,0,0,Heavy);
+                for(int K=0;K<Hz/5;++K)Rig.Step(1./Hz,14,0,0,0,0,0,Heavy);
+                const double Peak=Rig.Z;
+                BoardOK&=Rig.Roll>.01&&Rig.Pitch>.005&&Peak>1;
+                for(int K=0;K<Hz*2;++K)Rig.Step(1./Hz,0,0,0,0,0,0,Heavy);
+                BoardOK&=FMath::Abs(Rig.Z)<.1&&FMath::Abs(Rig.Roll)<.001&&FMath::Abs(Rig.Pitch)<.001;
+                UE_LOG(LogTemp,Display,TEXT("SpringProbe heavy=%d hz=%d rise=%.2f rest=%.3f"),int(Heavy),Hz,Peak,Rig.Z);
+            }
+            UE_LOG(LogTemp,Display,TEXT("BoardTest %s driver=%d"),BoardOK?TEXT("PASS"):TEXT("FAIL"),Driver25);
+            FPlatformMisc::RequestExitWithStatus(false,BoardOK?0:1);
+        }
     }
     if(FreePlay&&PC->WasInputKeyJustPressed(EKeys::E))ToggleFoot();
     if(Driver25>=0){
@@ -471,12 +544,27 @@ void ARangeGameMode::StreetStart()
 {
     AtWorks=false;East25=false;
     SurfaceReady=false;DriveSpeed=0;Following=true;Orbit=0;Elevation=16;Zoom=1020;
-    const double SZ=RoadHeight(FVector{-2348,-4860,-39},FCollisionQueryParams());
-    HullRoot->SetWorldLocationAndRotation(FVector{-2348,-4860,SZ},FRotator(0,-90,0));
-    Turret->SetWorldLocation(FVector{-2348,-4860,SZ+184});
+    // Starting street in City/Roads.bin. Keep hull, sight and chase view on the same heading.
+    const FVector StreetBegin(950,-5910,0),StreetEnd(-12710,-7320,0);
+    const FVector AlongStreet=(StreetEnd-StreetBegin).GetSafeNormal2D();
+    FVector StartPos=StreetBegin+AlongStreet*3200+FVector(-AlongStreet.Y,AlongStreet.X,0)*125;
+    // The scripted two-target infantry regression uses the original courtyard sightline.
+    // BoardCapture and StraightCapture exercise the live street spawn.
+    const bool Courtyard=FParse::Param(FCommandLine::Get(),TEXT("FootCapture"));
+    const FVector Facing=Courtyard?FVector(0,-1,0):AlongStreet;
+    if(Courtyard)StartPos=FVector(-2348,-4860,-39);
+    Base30=StartPos;Shots30=Shots;
+    Protected30=!Courtyard&&GuardClock<0&&BTRTest<0&&DuelClock<0&&ArmsTime<0&&FootTest<0&&!FParse::Param(FCommandLine::Get(),TEXT("HuntCapture"))&&!FParse::Param(FCommandLine::Get(),TEXT("PatrolCapture"));
+    StartPos.Z=RoadHeight(StartPos,FCollisionQueryParams());
+    HullRoot->SetWorldLocationAndRotation(StartPos,Facing.Rotation());
+    Turret->SetWorldLocation(StartPos+FVector(0,0,184));
     Barrel->SetWorldLocation(Turret->GetComponentLocation());
-    AimAt({-2348,-9800,155});
-    if(BTRRoot&&BTRHP>0){const FVector BP(-2560,-9400,-6);BTRRoot->SetWorldLocationAndRotation(FVector(BP.X,BP.Y,RoadHeight(BP,FCollisionQueryParams())),FRotator(0,90,0));}
+    AimAt(StartPos+Facing*5000+FVector(0,0,184));
+    if(BTRRoot&&BTRHP>0){
+        FVector BP=StartPos+AlongStreet*5900-FVector(-AlongStreet.Y,AlongStreet.X,0)*275;
+        BP.Z=RoadHeight(BP,FCollisionQueryParams());
+        BTRRoot->SetWorldLocationAndRotation(BP,(-AlongStreet).Rotation());
+    }
     ChaseCamera();
     PrepareStreet();
     Status=TEXT("Танк готов  ·  W вперёд   ·   ПКМ обзор   ·   Колесо зум");

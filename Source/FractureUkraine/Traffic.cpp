@@ -32,7 +32,9 @@ void ARangeGameMode::MoveCars(float Dt,FVector Eye,FVector Hull,bool Demo)
     FVector F=HullRoot->GetForwardVector().GetSafeNormal2D(),R=FVector::UpVector^F;
     FCollisionQueryParams Q;
     Q.AddIgnoredActor(GetWorld()->GetFirstPlayerController()->GetPawn());
+    int Budget29=1;
     for(auto& C:Cars){
+        if(View30>=0&&Driver25>=0&& &C==&Cars[Driver25])continue;
         auto* Actor=C.Root->GetOwner();
         bool Show=!Demo&&FVector::DistSquared(Eye,C.Pos)<FMath::Square(FMath::Min(double(Sight()),Profile==0?240.:580.)*100.);
         if(Actor->IsHidden()==Show){
@@ -52,6 +54,7 @@ void ARangeGameMode::MoveCars(float Dt,FVector Eye,FVector Hull,bool Demo)
         CarFire(C,Dt,Eye);
         if(Driver25>=0 && &C==&Cars[Driver25])continue;
         if(Demo)continue;
+        if(!Show&&C.Animated29)PoseWheels29(C,false,0);
         double Step=FrameStep;
         if(!Show&&!C.Wreck&&!C.Broken){
             if(C.Speed<=0)continue;
@@ -120,7 +123,10 @@ void ARangeGameMode::MoveCars(float Dt,FVector Eye,FVector Hull,bool Demo)
             double Shift=(C.Bypass>0?-175.:175.)-Lane;
             auto Desired=(Line*455+Side*Shift).GetSafeNormal2D();
             double Angle=FRotator::NormalizeAxis(Desired.Rotation().Yaw-C.Dir.Rotation().Yaw);
-            C.Dir=C.Dir.RotateAngleAxis(FMath::Clamp(Angle,-82*Step,82*Step),FVector::UpVector);
+            const double DeltaYaw=FMath::Clamp(Angle,-82*Step,82*Step);
+            C.Dir=C.Dir.RotateAngleAxis(DeltaYaw,FVector::UpVector);
+            const double Bend=FMath::DegreesToRadians(DeltaYaw);
+            C.Steer29=FMath::Clamp(FMath::Atan2(284.*Bend,FMath::Max(1.,C.Run*Step)),-.59,.59);
             double Goal=Wait?0.:FMath::Abs(Angle)>25?290.:C.Bypass>0?440.:C.Speed;
             C.Run=FMath::FInterpConstantTo(C.Run,Goal,Step,Wait?920.:285.);
             C.Delay=Wait?C.Delay+Step:0.;
@@ -128,6 +134,10 @@ void ARangeGameMode::MoveCars(float Dt,FVector Eye,FVector Hull,bool Demo)
                 Swap(C.From,C.To);C.Delay=C.Bypass=0;
             }
             C.Pos+=C.Dir*(C.Run*Step);C.Phase+=C.Run*Step;
+            if(Show&&C.Run>0)for(int Wheel=0;Wheel<4;++Wheel){
+                const double Path=C.Run*Step-(Wheel%2?85.5:-85.5)*Bend;
+                C.Roll29[Wheel]=FMath::Fmod(C.Roll29[Wheel]+Path/36.,2.*PI);
+            }
         }
         if(!Show&&!C.Wreck)continue;
         C.Cool=FMath::Max(0.,C.Cool-Step);
@@ -212,7 +222,30 @@ void ARangeGameMode::MoveCars(float Dt,FVector Eye,FVector Hull,bool Demo)
         }
     }
     for(auto& C:Cars)if(!C.Root->GetOwner()->IsHidden()&&(Driver25<0||&C!=&Cars[Driver25]))
-        C.Root->SetWorldLocationAndRotation(C.Pos+FVector(0,0,C.Root->GetUnscaledBoxExtent().Z),C.Dir.Rotation());
+        {
+        FVector Center=C.Pos+FVector(0,0,C.Root->GetUnscaledBoxExtent().Z);
+        FRotator Pose=C.Dir.Rotation();
+        const bool Near29=C.Speed>0&&!C.Wreck&&!C.Broken&&!C.Low26&&FVector::DistSquared(Eye,C.Pos)<FMath::Square(C.Animated29?3800.:3300.);
+        if(Near29){
+            C.SampleDelay29-=FrameStep;
+            if(C.SampleDelay29<=0||!C.Ride.Ready){
+                SampleWheels29(C,C.Pos,C.Dir,Q);
+                C.SampleDelay29=Profile==0?.10:.05;
+            }
+            const double Accel29=C.Ride.Ready?FMath::Clamp((C.Run-C.LastSpeed29)/FMath::Max(.001,double(FrameStep)),-980.,650.):0.;
+            C.LastSpeed29=C.Run;
+            C.Ride.Step(FrameStep,C.Surface29[0],C.Surface29[1],C.Surface29[2],C.Surface29[3],
+                Accel29,C.Run*C.Run*FMath::Tan(C.Steer29)/284.,C.HalfZ>100);
+            Center.Z+=C.Ride.Z-C.Pos.Z;
+            Pose.Pitch=FMath::RadiansToDegrees(C.Ride.Pitch);
+            Pose.Roll=FMath::RadiansToDegrees(C.Ride.Roll);
+        }else C.Ride={};
+        C.Root->SetWorldLocationAndRotation(Center,Pose);
+        if(C.Animated29||Near29){
+            if(Near29&&!C.Tire29[0]&&Budget29--<=0)continue;
+            PoseWheels29(C,Near29,C.Steer29);
+        }
+    }
 }
 
 void ARangeGameMode::CheckRam(float Dt)

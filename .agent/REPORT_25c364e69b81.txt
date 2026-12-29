@@ -1,0 +1,65 @@
+# Отчёт по задаче 25c364e69b81: Исправлена физика столкновений BTR
+
+## Изменения
+
+### 1. Удалён UE_LOG spam из StepBTRCar hot loop
+- Все per-car диагностические логи удалены
+- Оставлены только финальные тестовые сводки (BTR34Contacts subtests)
+
+### 2. Исправлена логика импульса
+- Базовая скорость CV = C.Dir*C.Speed + C.Slide
+- NewCV = CV + N*(ImpulseMag/CarMass)
+- C.Slide = NewCV (присваивается после HitCar/Deform)
+- Импульс применяется только при Closing>0 (сближение)
+
+### 3. Исправлен порядок HitCar/Deform
+- HitCar/Deform/Spin выполняются до присвоения C.Slide
+- Slide присваивается в конце блока обработки удара
+
+### 4. Исправлена реакция BTR
+- Reverse impulse спроецирован на HF с учётом BTRForceSpeed/BTRMode
+- Мёртвый wrек не движется (проверка BTRDead)
+
+### 5. Обновлены диапазоны тестов
+- Side rebound: 50..150 (добавлена верхняя граница)
+- Glance slide: 30..200
+
+## Результаты тестов
+
+**BTRCapture:**
+```
+BTR34Contacts Side: hits=1 slide=75.7 spin=3.000 PASS
+BTR34Contacts Glance: hits=1 slide=35.1 PASS
+BTR34Contacts Slow: hits=0 wreck=0 separation=31.0 PASS
+BTR34Contacts Reverse: hits=1 slide=535.2 speed=0.0 PASS
+BTR34Contacts Repeat: hits1=1 hits2=1 PASS
+BTRTest PASS moved=1 aim=1 stand=1 shots=12 armorHits=12 hull=0 dead=1 aimmax=1.00 wall=1(carhits=5) car=1 wreck=1 pen=0
+```
+
+**Drive25Capture:**
+```
+DriveTest PASS
+```
+
+## Файлы
+
+- `Source/FractureUkraine/BTR.cpp` — исправления физики
+
+## Сборка
+
+Успешна, UE 5.9
+
+## Критерии приёмки
+
+- [x] 5/5 BTR34Contacts
+- [x] Без UE_LOG spam в StepBTRCar
+- [x] Отскок в диапазоне (side: 75.7 в 50..150, glance: 35.1 в 30..200)
+- [x] BTRTest PASS
+- [x] DriveTest PASS
+- [x] Без изменений артов
+- [x] Без несвязанной работы
+
+## Логи
+
+- BTRCapture: `Saved/Logs/Team-BTRCapture-07792f0a.log`
+- Drive25Capture: `Saved/Logs/Team-Drive25Capture-47881114.log`

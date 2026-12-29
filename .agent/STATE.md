@@ -29,6 +29,14 @@ photo-accurate BTR-80 v2 + non-suicidal doctrine (DONE) → vehicle bug-fix pass
   asphalt -5.9/-9, yard dirt -39/-40 (base RoadBed floor -40); RoadHeight is the authority.
 - Note: a car that crashes >590 cm/s loses wheels (`C.Missing` bits, Metal.cpp) and then
   cannot be driven by design — the Fix test keeps its forward run short to stay crash-free.
+- Browser UI check (ui_check/Playwright, repo's only browser UI `Preview/index.html`): 21-step
+  scenario PASS on desktop 1366 and mobile 375 (mode toggle, demo shot, pause/resume, save/load,
+  reset, stats rows = 5). Two scenario-side fixes during the run: saving mid-flight is blocked by
+  design (guard message overwrites), so the scenario resets before saving; stats row count
+  corrected 4→5 per `range.js`. BLOCKER stated to user: the vehicle scenario (E boarding, W-S
+  driving, grounded vehicles) cannot run in a browser — the game is native Unreal with no web
+  build and the Preview page has no vehicles; vehicle logic stays verified by the headless
+  numeric probe (HullFixTest PASS above).
 Release v0.6.1 published: https://github.com/VitaliyNec/FractureUkraine/releases/tag/v0.6.1
 (github.com/VitaliyNec/FractureUkraine, branch main; gh CLI broken — `read:org` scope
 missing, uploads go through REST API + uploads.github.com).

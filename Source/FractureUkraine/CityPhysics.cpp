@@ -7,6 +7,7 @@
 #include "Misc/FileHelper.h"
 #include "Serialization/MemoryReader.h"
 #include "UnrealClient.h"
+#include "Misc/ScopeExit.h"
 
 namespace CityMesh
 {
@@ -42,7 +43,7 @@ static void CutOpening(TArray<FPatch>& Cells,FVector Along,const FBox2D& Hole)
     }
     Cells=MoveTemp(Next);
 }
-constexpr int BatchSize=96;
+constexpr int BatchSize=24;
 struct FTriangles
 {
     TArray<FVector> Vertices,Normals;
@@ -69,7 +70,7 @@ UProceduralMeshComponent* Make(UWorld* W,bool Physics)
     M->SetMobility(EComponentMobility::Movable);
     M->bUseComplexAsSimpleCollision=!Physics;
     M->SetCollisionProfileName(TEXT("BlockAllDynamic"));
-    M->RegisterComponent();
+    if(!Physics)M->RegisterComponent();
     return M;
 }
 }
@@ -217,12 +218,75 @@ int ARangeGameMode::FindHouse(UPrimitiveComponent* Hit,FVector Point) const
     return Id;
 }
 
+void ARangeGameMode::PreparePanels31()
+{
+    // Empty, unregistered roots only. No physics, geometry or visibility until a hit.
+    if(SparePanels31.Num()>=1100)return;
+    const double End=FPlatformTime::Seconds()+.00042;
+    for(int I=0;I<12&&SparePanels31.Num()<1100;++I){
+        SparePanels31.Add(CityMesh::Make(GetWorld(),true));
+        if(FPlatformTime::Seconds()>=End)break;
+    }
+}
+
 void ARangeGameMode::StartPhysics(int Id)
 {
     auto& H=Houses[Id];
     if(H.Active)return;
+    if(PlanId32!=Id){Cancel32();Plan32(Id);}
+    if(CityClock>=0)UE_LOG(LogTemp,Display,TEXT("Ready32 id=%d prepared=%d total=%d"),Id,Done32,Tasks32.Num());
+    // A sudden shot never waits for another frame.
+    while(Done32<Tasks32.Num()){Tasks32[Done32]();++Done32;}
     H.Active=true;ActiveHouses.Add(Id);
     RenderBatch(BlockId[Id]);
+    H.Parts=MoveTemp(Pending32);
+    for(int I=0;I<H.Parts.Num();++I){
+        auto* Body=H.Parts[I].Body;
+        Body->RegisterComponent();
+        Body->SetMassOverrideInKg(NAME_None,Mass32[I],true);
+        Body->SetAngularDamping(.48f);
+        HouseBodies.Add(Body,Id);
+    }
+    Tasks32.Reset();Mass32.Reset();Done32=0;PlanId32=-1;
+    BindScars(Id);
+}
+
+void ARangeGameMode::Cancel32()
+{
+    for(int I=0;I<Done32;++I)Discard32.Add(Pending32[I].Body);
+    Pending32.Reset();Mass32.Reset();Tasks32.Reset();Done32=0;PlanId32=-1;
+}
+
+void ARangeGameMode::Warm32()
+{
+    const double End=FPlatformTime::Seconds()+.002;
+    while(!Discard32.IsEmpty()){
+        auto* M=Discard32.Pop(EAllowShrinking::No).Get();
+        if(IsValid(M))M->GetOwner()->Destroy();
+        if(FPlatformTime::Seconds()>=End)return;
+    }
+    if(!Barrel||OnFoot||Driver25>=0||StructureClock>=0||(!Following&&CityClock<0))return;
+    const FVector Origin=Flying?Travel:Muzzle;
+    const FVector Ray=Flying?Velocity.GetSafeNormal():Barrel->GetForwardVector();
+    FHitResult Hit;
+    int Id=-1;
+    if(GetWorld()->LineTraceSingleByChannel(Hit,Origin,Origin+Ray*100000.,ECC_Visibility)&&Shells.Contains(Hit.GetComponent()))
+        Id=FindHouse(Hit.GetComponent(),Hit.ImpactPoint);
+    if(Id!=Candidate32){Candidate32=Id;Stable32=0;}
+    if(Id<0||Houses[Id].Active||(!Flying&&++Stable32<5))return;
+    if(PlanId32!=Id){
+        if(!Discard32.IsEmpty())return;
+        Cancel32();Plan32(Id);return;
+    }
+    while(Done32<Tasks32.Num()&&FPlatformTime::Seconds()<End){
+        Tasks32[Done32]();Tasks32[Done32]=nullptr;++Done32;
+    }
+}
+
+void ARangeGameMode::Plan32(int Id)
+{
+    PlanId32=Id;
+    auto& H=Houses[Id];
     const double Width=H.Bounds.GetSize().Size2D();
     const int Levels=FMath::Clamp(FMath::RoundToInt(H.Height/315.),1,16);
     H.Levels=Levels;
@@ -232,19 +296,28 @@ void ARangeGameMode::StartPhysics(int Id)
     FRandomStream Rand(Id+791);
     // Convex prisms use a small clearance so that adjacent panels start at rest.
     auto Prism=[&](const TArray<FVector>& P,FVector E,int L,int Col,uint32 Color,double Span,const TArray<FCityFace>& Trim,const TArray<FBox2D>* Apertures=nullptr,FVector Base=FVector::ZeroVector){
+        const int Index=Pending32.AddDefaulted();
+        Mass32.Add(0);
+        Tasks32.Add([this,Index,P,E,L,Col,Color,Span,Trim,Base,Open=Apertures?*Apertures:TArray<FBox2D>{},HasOpen=Apertures!=nullptr](){
+        const auto* Apertures32=HasOpen?&Open:nullptr;
         FVector Center=FVector::ZeroVector;
         for(auto V:P)Center+=V;
         Center/=P.Num();
-        auto* Body=CityMesh::Make(GetWorld(),true);
+        auto* Body=SparePanels31.IsEmpty()?CityMesh::Make(GetWorld(),true):SparePanels31.Pop(EAllowShrinking::No).Get();
         Body->SetWorldLocation(Center);
         TArray<TArray<FVector>> Solids;
         auto& Outer=Solids.AddDefaulted_GetRef();
         for(auto X:P)Outer.Add(X-Center);
-        if(Apertures){
+        if(Apertures32){
             const FVector Along=FVector::UpVector^E.GetSafeNormal();
             const FVector2D Offset((Center-Base)|Along,Center.Z);
-            for(const auto& Window:*Apertures)
-                CityMesh::CutOpening(Solids,Along,FBox2D(Window.Min-Offset,Window.Max-Offset));
+            FBox2D Limits(ForceInit);
+            for(const auto& V:Outer)Limits+=FVector2D(V|Along,V.Z);
+            Limits=Limits.ExpandBy(.001);
+            for(const auto& Window:*Apertures32){
+                FBox2D Local(Window.Min-Offset,Window.Max-Offset);
+                if(Limits.Intersect(Local))CityMesh::CutOpening(Solids,Along,Local);
+            }
         }
         TArray<TArray<FVector>> Hulls;
         TMap<uint32,CityMesh::FTriangles> Sections;
@@ -266,7 +339,7 @@ void ARangeGameMode::StartPhysics(int Id)
             if(PatchArea>2)Hulls.Add(MoveTemp(Hull));
             Area+=PatchArea;
         }
-        if(StructureClock>=0&&Apertures){
+        if(StructureClock>=0&&Apertures32){
             double Whole=0;
             for(int J=0;J<P.Num();J++)Whole+=((P[J]-Center)^(P[(J+1)%P.Num()]-Center)).Size()*.5;
             OpenArea+=Whole-Area;
@@ -285,16 +358,34 @@ void ARangeGameMode::StartPhysics(int Id)
             }
         }
         int S=0;
-        for(auto& Pair:Sections){Pair.Value.Draw(Body,S);Body->SetMaterial(S++,Paint(Pair.Key));}
+         // For unregistered render-only sections avoid cooking an empty collision body per material.
+        // The final Draw recomputes bounds on all sections. Convex hulls are installed below.
+        const int Last31=Sections.Num()-1;
+        if(Last31>=2)Body->SetProcMeshSection(Last31,FProcMeshSection{});
+        for(auto& Pair:Sections){
+            auto& Data=Pair.Value;
+            if(Last31<2||S==Last31)Data.Draw(Body,S);
+            else{
+                auto& Section=*Body->GetProcMeshSection(S);
+                Section.ProcVertexBuffer.SetNum(Data.Vertices.Num());
+                Section.ProcIndexBuffer.Reserve(Data.Indices.Num());
+                for(int I=0;I<Data.Vertices.Num();++I){
+                    auto& V=Section.ProcVertexBuffer[I];
+                    V.Position=Data.Vertices[I];V.Normal=Data.Normals[I];V.Color=FColor::White;
+                    Section.SectionLocalBox+=V.Position;
+                }
+                for(int Vertex32:Data.Indices)Section.ProcIndexBuffer.Add(Vertex32);
+            }
+            Body->SetMaterial(S++,Paint(Pair.Key));
+        }
         Body->SetCollisionConvexMeshes(Hulls);
-        Body->SetMassOverrideInKg(NAME_None,FMath::Clamp(Area*E.Size()*.0046,18.,45000.),true);
-        Body->SetAngularDamping(.48f);
-        auto& Part=H.Parts.AddDefaulted_GetRef();
+        Mass32[Index]=FMath::Clamp(Area*E.Size()*.0046,18.,45000.);
+        auto& Part=Pending32[Index];
         Part.Body=Body;Part.Center=Center;Part.Level=L;Part.Column=Col;Part.Span=Span;
-        if(Apertures&&!Apertures->IsEmpty())Part.Solids=MoveTemp(Solids);
+        if(!Open.IsEmpty())Part.Solids=MoveTemp(Solids);
         Part.Extrusion=E;Part.Tint=Color;
         for(auto V:P)Part.Outline.Add(V-Center);
-        HouseBodies.Add(Body,Id);
+        });
     };
     const bool Masonry=H.Wall==0xb58b72||H.Wall==0x865549||H.Wall==0x77645a;
     int Column=0;
@@ -394,8 +485,8 @@ void ARangeGameMode::StartPhysics(int Id)
             for(int L=0;L<Levels;L++){
                 auto Corner=[&](int X,int Y,double Z){return W.A+D*Cuts[X*(Levels+1)+Y]-Out*11+FVector(0,0,Z);};
                 double Bot=L?Step*L:-39.,Top=(L+1)*Step-21.;
-                Prism({Corner(J,L,Bot),Corner(J+1,L,Bot),Corner(J+1,L+1,Top),Corner(J,L+1,Top)},Out*11,L,Column,H.Wall,Span,Details[J*Levels+L],&Windows,W.A); H.Parts.Last().Edge=K;
-                H.Parts.Last().Kind=Masonry?EWallKind::Brick:EWallKind::Panel;
+                Prism({Corner(J,L,Bot),Corner(J+1,L,Bot),Corner(J+1,L+1,Top),Corner(J,L+1,Top)},Out*11,L,Column,H.Wall,Span,Details[J*Levels+L],&Windows,W.A); Pending32.Last().Edge=K;
+                Pending32.Last().Kind=Masonry?EWallKind::Brick:EWallKind::Panel;
             }
         }
         // Separate concrete frame on the inside of the facade, continuous between storeys.
@@ -405,8 +496,8 @@ void ARangeGameMode::StartPhysics(int Id)
                 FVector A=O-D*21+FVector(0,0,L?L*Step:-39.);
                 FVector B=A+D*42,C=O+D*21+FVector(0,0,(L+1)*Step-21.);
                 Prism({A,B,C,C-D*42},Out*21,L,Column,0x797b79,42,{});
-                H.Parts.Last().Kind=EWallKind::Post;
-                H.Parts.Last().Edge=K;
+                Pending32.Last().Kind=EWallKind::Post;
+                Pending32.Last().Edge=K;
             }
         }
     }
@@ -428,7 +519,6 @@ void ARangeGameMode::StartPhysics(int Id)
         }
     };
     for(const auto& F:H.Faces)if(F.Edge<0)Split(F.A,F.B,F.C,0);
-    BindScars(Id);
 }
 
 bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector Direction)
@@ -436,6 +526,8 @@ bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector 
     const int Id=FindHouse(Hit,Point);
     if(Id<0)return false;
     auto& H=Houses[Id];
+    const double T31=FPlatformTime::Seconds();
+    ON_SCOPE_EXIT { if(CityClock>=0)UE_LOG(LogTemp,Display,TEXT("Impact31 %d %.2f ms"),Id,1000*(FPlatformTime::Seconds()-T31)); };
     StartPhysics(Id);
     int Nearest=-1;
     double Best=1.e30;
@@ -451,10 +543,10 @@ bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector 
     Cue(Ram?5:3,Ram?.63f:.56f);
     int Dropped=0;
     FRandomStream Rand(Id+CityHits*53);
-    int SplitBudget=CityChips.Num()<600?12:5;
+    int SplitBudget=CityChips.Num()<400?3:1;
     auto ReleaseBlock=[&](FCityPart& P,bool Direct){
         if(!P.Body)return;
-        if(!P.Loose&&SplitBudget>0&&(Direct||Rand.FRand()<.56f)){
+        if(!P.Loose&&SplitBudget>0&&Direct){
             SplitBudget--;
             FracturePart(P,Point,Direct?Direction*135.:FVector(0,0,-66),Rand,Direct?Rand.RandRange(9,16):Rand.RandRange(4,8));
             Dropped++;
@@ -487,7 +579,7 @@ bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector 
         return true;
     }
     DustAt(Point,Target.Brick(),1.25f);
-    FracturePart(Target,Point,Direction*(Ram?325.:255.),Rand,Target.Brick()?Rand.RandRange(52,71):Rand.RandRange(34,49));
+    FracturePart(Target,Point,Direction*(Ram?325.:255.),Rand,Target.Brick()?Rand.RandRange(26,36):Rand.RandRange(20,27));
     Dropped++;
     for(auto& P:H.Parts){
         if(P.Loose||!P.Body)continue;
@@ -497,7 +589,7 @@ bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector 
             continue;
         }
         if(P.Column>=0&&D<FMath::Square(Ram?224.:113.)&&Damage(P,Ram?1.18f:1.f)){
-            FracturePart(P,Point,Direction*(Ram?280.:168.),Rand,Rand.RandRange(10,19));Dropped++;
+            ReleaseBlock(P,true);
         }else if(FVector::DistSquared(P.Center,Point)<FMath::Square(Ram?385.:335.)&&Damage(P,Ram?1.09f:.78f))ReleaseBlock(P,true);
     }
     // Propagate losses up through each vertical wall stack, then check slab spans.
@@ -538,6 +630,7 @@ bool ARangeGameMode::DamageHouse(UPrimitiveComponent* Hit,FVector Point,FVector 
 
 void ARangeGameMode::ResetCity()
 {
+    Cancel32();Candidate32=-1;Stable32=0;
     if(FallenGuard.Model)FallenGuard.Model->GetOwner()->SetActorHiddenInGame(true);
     FallTime=-1;
     for(auto* A:Stains)A->Destroy();
@@ -566,7 +659,7 @@ void ARangeGameMode::ResetCity()
         Changed.Add(BlockId[Id]);
     }
     for(auto* Actor:CityChips)if(IsValid(Actor))Actor->Destroy();
-    CityChips.Reset();ActiveHouses.Reset();HouseBodies.Reset();
+    CityChips.Reset();ActiveHouses.Reset();Fallen30.Reset();HouseBodies.Reset();
     for(int I:Changed)RenderBatch(I);
     CityHits=0;
 }
@@ -577,6 +670,10 @@ void ARangeGameMode::ResetCity()
 void ARangeGameMode::CityTest(float Dt)
 {
     Dt=FMath::Min(.05f,Dt);
+    // Sample before secondary impacts can replace a fallen panel with smaller chips.
+    for(int Id:ActiveHouses)for(const auto& Part:Houses[Id].Parts)
+        if(Part.Loose&&Part.Body&&Part.Body->GetComponentLocation().Z<Part.Center.Z-95)
+            Fallen30.Add(Part.Body->GetUniqueID());
     const float Prev=CityClock;
     CityClock+=FMath::Min(.05f,Dt);
     auto At=[&](float Time){return Prev<Time&&CityClock>=Time;};
@@ -614,9 +711,7 @@ void ARangeGameMode::CityTest(float Dt)
                 break;
             }
         }
-        int Fallen=0;
-        for(int Id:ActiveHouses)for(auto& Part:Houses[Id].Parts)
-            if(Part.Loose&&Part.Body&&Part.Body->GetComponentLocation().Z<Part.Center.Z-95)Fallen++;
+        const int Fallen=Fallen30.Num();
         bool Pass=Extra==3&&CityHits>=5&&Fallen>0&&HullRoot->GetComponentLocation().Y< -4250;
         UE_LOG(LogTemp,Display,TEXT("CityTest hits=%d houses=%d fallen=%d Y=%f"),CityHits,ActiveHouses.Num(),Fallen,HullRoot->GetComponentLocation().Y);
         ResetCity();

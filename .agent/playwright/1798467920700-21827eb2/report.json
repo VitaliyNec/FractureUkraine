@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "time": "2026-12-28T14:25:20.700Z",
+  "target": "/Preview/index.html",
+  "views": [
+    {
+      "name": "desktop",
+      "width": 1366,
+      "errors": [],
+      "steps": 21
+    },
+    {
+      "name": "mobile",
+      "width": 375,
+      "errors": [],
+      "steps": 21
+    }
+  ]
+}

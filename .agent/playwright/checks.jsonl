@@ -1,0 +1,8 @@
+{"time":"2026-12-28T14:22:06.485Z","event":"continuation","attempts":0,"reminders":1,"version":2,"outstanding":0}
+{"time":"2026-12-28T14:24:09.925Z","event":"failed","attempts":1,"reminders":1,"version":2,"outstanding":1}
+{"time":"2026-12-28T14:24:54.774Z","event":"failed","attempts":2,"reminders":1,"version":2,"outstanding":2}
+{"time":"2026-12-28T14:25:23.837Z","event":"passed","attempts":3,"reminders":1,"version":2,"outstanding":2}
+{"time":"2026-12-28T14:25:40.972Z","event":"continuation","attempts":3,"reminders":2,"version":2,"outstanding":2}
+{"time":"2026-12-28T14:26:10.724Z","event":"passed","attempts":4,"reminders":2,"version":2,"outstanding":2}
+{"time":"2026-12-28T14:26:24.078Z","event":"continuation","attempts":4,"reminders":3,"version":2,"outstanding":2}
+{"time":"2026-12-28T14:26:51.460Z","event":"blocked","attempts":4,"reminders":3,"version":2,"outstanding":2}

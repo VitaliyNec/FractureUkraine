@@ -316,7 +316,7 @@ void ARangeGameMode::MoveHull(float Dt,float Gas,float Steer)
     const float Left=(Gas*Scale+Steer*137*YawRate)*PartHP[0]*.01f;
     const float Right=(Gas*Scale-Steer*137*YawRate)*PartHP[1]*.01f;
     const float Goal=(Left+Right)*.5f*Motor;
-    DriveSpeed=FMath::FInterpConstantTo(DriveSpeed,Goal,Dt,Goal==0?900.f:650.f);
+    DriveSpeed=FMath::FInterpConstantTo(DriveSpeed,Goal,Dt,(Goal==0||Goal*DriveSpeed<0)?900.f:650.f);
     Steer=FMath::Clamp((Left-Right)*Motor/(274*YawRate),-1.f,1.f);
     if(!PartHP[0]||!PartHP[1]){
         DriveSpeed=FMath::Clamp(DriveSpeed,-137*YawRate,137*YawRate);

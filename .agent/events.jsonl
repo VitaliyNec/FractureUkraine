@@ -518,3 +518,40 @@
 {"at":"2026-12-28T14:21:50.072Z","event":"tool","tool":"powershell","isError":false,"command":"powershell -ExecutionPolicy Bypass -File Tools\\Run.ps1 -BuildOnly 2>&1 | Select-Object -Last 2; $cmd=\"$env:USERPROFILE\\Epic Games\\UE_5.9\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe\"; $proj=\"C:\\Users\\rock_\\Documents\\Unreal Projects\\FractureUkraine\\FractureUkraine.uproject\"; foreach($p in @(\"-FixCaptur"}
 {"at":"2026-12-28T14:21:51.883Z","event":"tool","tool":"read","isError":false,"command":""}
 {"at":"2026-12-28T14:21:58.080Z","event":"tool","tool":"edit","isError":false,"command":""}
+{"at":"2026-12-28T14:22:01.658Z","event":"tool","tool":"powershell","isError":false,"command":"git add -A; git commit -m \"Fix vehicle bugs: snap parked cars/tank/BTR to RoadHeight (yard ground -39 vs hard-coded -5 hover), recenter chase camera orbit while driving, widen car boarding radius and prefer tank on E, allow reversing a car pressed against a wall; add -FixCapture numeric probe test ("}
+{"at":"2026-12-28T14:22:25.969Z","event":"tool","tool":"grep","isError":false,"command":""}
+{"at":"2026-12-28T14:22:25.980Z","event":"tool","tool":"find","isError":false,"command":""}
+{"at":"2026-12-28T14:22:27.256Z","event":"tool","tool":"ls","isError":false,"command":""}
+{"at":"2026-12-28T14:22:27.258Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-28T14:22:30.836Z","event":"tool","tool":"grep","isError":false,"command":""}
+{"at":"2026-12-28T14:22:33.223Z","event":"tool","tool":"grep","isError":false,"command":""}
+{"at":"2026-12-28T14:22:34.879Z","event":"tool","tool":"powershell","isError":false,"command":"$f=\"Preview\\range.js\"; (Get-Item $f).Length; (Get-Content $f | Measure-Object -Line).Lines; Get-Content $f -Tail 5 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) }"}
+{"at":"2026-12-28T14:22:36.003Z","event":"tool","tool":"grep","isError":false,"command":""}
+{"at":"2026-12-28T14:22:40.581Z","event":"tool","tool":"powershell","isError":false,"command":"node -e \"const s=require('fs').readFileSync('Preview/range.js','utf8');for(const k of ['KeyE','KeyW','KeyS','В танке','пешком','Enter','keydown','button','mode','demo']){const i=s.indexOf(k);console.log(k, i);}\""}
+{"at":"2026-12-28T14:22:42.007Z","event":"tool","tool":"powershell","isError":false,"command":"node -e \"const s=require('fs').readFileSync('Preview/range.js','utf8');require('fs').writeFileSync(process.env.TEMP+'\\\\range_app.txt', s.slice(570000));console.log('written', s.length-570000);\""}
+{"at":"2026-12-28T14:22:42.674Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-28T14:23:28.747Z","event":"compaction","reason":"threshold"}
+{"at":"2026-12-28T14:24:09.926Z","event":"tool","tool":"ui_check","isError":true,"command":""}
+{"at":"2026-12-28T14:24:28.318Z","event":"tool","tool":"ls","isError":false,"command":""}
+{"at":"2026-12-28T14:24:28.993Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-28T14:24:54.775Z","event":"tool","tool":"ui_check","isError":true,"command":""}
+{"at":"2026-12-28T14:24:54.775Z","event":"thinking","from":"medium","to":"xhigh","reason":"verification failure 2"}
+{"at":"2026-12-28T14:25:23.837Z","event":"tool","tool":"ui_check","isError":false,"command":""}
+{"at":"2026-12-28T14:25:30.709Z","event":"tool","tool":"edit","isError":true,"command":""}
+{"at":"2026-12-28T14:25:31.340Z","event":"tool","tool":"grep","isError":false,"command":""}
+{"at":"2026-12-28T14:25:32.056Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-28T14:25:34.084Z","event":"tool","tool":"edit","isError":false,"command":""}
+{"at":"2026-12-28T14:26:10.725Z","event":"tool","tool":"ui_check","isError":false,"command":""}
+{"at":"2026-12-28T14:26:10.725Z","event":"thinking","from":"xhigh","to":"medium","reason":"two successful verification checks"}
+{"at":"2026-12-28T14:26:10.727Z","event":"checkpoint","turns":80,"action":"continue"}
+{"at":"2026-12-28T14:26:36.480Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-29T10:27:33.648Z","event":"tool","tool":"ls","isError":false,"command":""}
+{"at":"2026-12-29T10:27:34.053Z","event":"tool","tool":"powershell","isError":false,"command":"git status; git log --oneline -5; git remote -v"}
+{"at":"2026-12-29T10:27:35.518Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-29T10:27:35.519Z","event":"tool","tool":"ls","isError":false,"command":""}
+{"at":"2026-12-29T10:27:35.843Z","event":"tool","tool":"powershell","isError":false,"command":"gh --version 2>$null; if (-not $?) { \"no gh\" }"}
+{"at":"2026-12-29T10:27:38.213Z","event":"tool","tool":"read","isError":false,"command":""}
+{"at":"2026-12-29T10:27:38.690Z","event":"tool","tool":"powershell","isError":false,"command":"gh auth status; powershell -File Tools/Team.ps1 Status"}
+{"at":"2026-12-29T10:27:43.377Z","event":"tool","tool":"powershell","isError":false,"command":"git config credential.helper; git config --global credential.helper; echo \"GITHUB_TOKEN set: $([bool]$env:GITHUB_TOKEN)\"; echo \"GH_TOKEN set: $([bool]$env:GH_TOKEN)\"; cmdkey /list | Select-String -Pattern \"git\" -Context 1,1"}
+{"at":"2026-12-29T10:27:48.618Z","event":"tool","tool":"powershell","isError":false,"command":"git tag; git log origin/main -1 --format=\"%h %s\"; Get-ChildItem Skills -Recurse -File | Select-Object -First 20 FullName,Length; Get-Item nul | Format-List Length; Get-Content .agent/REPORT_25c364e69b81.txt -TotalCount 15"}
+{"at":"2026-12-29T10:27:52.310Z","event":"tool","tool":"powershell","isError":true,"command":"Get-Content Skills/.gitignore; Get-ChildItem .agent/playwright -Recurse -File | Select-Object FullName,Length; git check-ignore -v .agent/TEAM.jsonl AGENTS.md 2>$null"}

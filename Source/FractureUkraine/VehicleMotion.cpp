@@ -84,6 +84,10 @@ void ARangeGameMode::StartAudio()
     for(const TCHAR* Name:{TEXT("MotorField"),TEXT("TreadField"),TEXT("GunField"),TEXT("Collapse"),TEXT("Timber"),TEXT("Ram"),TEXT("WindowBurst"),TEXT("ArmorTick"),TEXT("Scrape"),TEXT("Glass25"),TEXT("Traverse21"),TEXT("Elevation21")}){
         Effects.Add(LoadObject<USoundWave>(nullptr,*FString::Printf(TEXT("/Game/RangeAudio/%s.%s"),Name,Name)));
     }
+    auto Wave30=[](const TCHAR* N){return LoadObject<USoundWave>(nullptr,*FString::Printf(TEXT("/Game/RangeAudio/%s.%s"),N,N));};
+    Click30=Wave30(TEXT("Dry30"));Boot30=Wave30(TEXT("Boot30"));
+    Sedan30=UGameplayStatics::SpawnSound2D(this,Wave30(TEXT("Sedan30")),.0001f,1,0,nullptr,false,false);
+    Truck30=UGameplayStatics::SpawnSound2D(this,Wave30(TEXT("Truck30")),.0001f,1,0,nullptr,false,false);
     TraverseLoop=UGameplayStatics::SpawnSound2D(this,Effects[10],.0001f,1,0,nullptr,false,false);
     ElevationLoop=UGameplayStatics::SpawnSound2D(this,Effects[11],.0001f,1,0,nullptr,false,false);
     DieselLoop=UGameplayStatics::SpawnSound2D(this,Effects[0],.23f,.85f,0,nullptr,false,false);
@@ -117,9 +121,18 @@ void ARangeGameMode::UpdateAudio(float Dt)
     float Scale=1.f;
     if(auto* PC=GetWorld()->GetFirstPlayerController())if(APawn* P=PC->GetPawn())
         Scale=FMath::Clamp(3000.f/float(FVector::Dist(HullRoot->GetComponentLocation(),P->GetActorLocation())+1),.035f,1.f);
+    const bool Drives30=Cars.IsValidIndex(Driver25)&&!Cars[Driver25].Wreck&&Cars[Driver25].BurnTime<0;
+    const bool Heavy30=Drives30&&Cars[Driver25].HalfZ>100;
+    const float Speed30=FMath::Abs(CarMotion.Speed);
+    const float Ratio30=Speed30/(Heavy30?410.f:570.f);
+    const float Pitch30=.79f+.71f*FMath::Min(1.25f,Ratio30/(1+.58f*FMath::Min(4,FMath::FloorToInt(Ratio30))));
+    for(auto* Motor30:{Sedan30.Get(),Truck30.Get()})if(Motor30){
+        const bool Active30=Drives30&&(Heavy30==(Motor30==Truck30.Get()));
+        Motor30->SetVolumeMultiplier(Active30?.28f+.2f*Pitch30:.0001f);
+        if(Active30){Motor30->SetPitchMultiplier(Pitch30);if(!Motor30->IsPlaying())Motor30->Play();}
+    }
     if(Driver25>=0){
-        float Rpm=FMath::Clamp(float(FMath::Abs(CarMotion.Speed)/2100.),0.f,1.f);
-        if(DieselLoop){DieselLoop->SetVolumeMultiplier(.12f+.16f*Rpm);DieselLoop->SetPitchMultiplier(1.14f+.86f*Rpm);}
+        if(DieselLoop)DieselLoop->SetVolumeMultiplier(.0001f);
         if(TrackLoop)TrackLoop->SetVolumeMultiplier(.0001f);
         return;
     }

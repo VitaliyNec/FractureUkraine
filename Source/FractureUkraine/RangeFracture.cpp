@@ -378,7 +378,7 @@ void ARangeGameMode::FracturePart(FCityPart& P,FVector Point,FVector Kick,FRando
         M->SetCollisionProfileName(TEXT("BlockAllDynamic"));
         M->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
         M->SetCollisionResponseToChannel(ECC_Vehicle,ECR_Ignore);
-        M->RegisterComponent();M->SetWorldLocation(Center);
+        M->SetWorldLocation(Center);
         auto Section=[&](int Slot,int Begin,int End,uint32 Color){
             TArray<FVector> Vtx,Nrm;TArray<int> Idx;
             Vtx.Append(Points.GetData()+Begin,End-Begin);Nrm.Append(Normals.GetData()+Begin,End-Begin);
@@ -388,6 +388,7 @@ void ARangeGameMode::FracturePart(FCityPart& P,FVector Point,FVector Kick,FRando
         Section(0,0,Skin,P.Tint);
         Section(1,Skin,Points.Num(),P.Brick()?0x865549:P.Post()?0x8a8982:0x978878);
         M->AddCollisionConvexMesh(Hull);
+        M->RegisterComponent();
         M->SetMassOverrideInKg(NAME_None,FMath::Clamp(Area*E.Size()*.0046,4.,25000.),true);
         M->ComponentTags.Add(TEXT("Rubble"));M->SetSimulatePhysics(true);
         const double Scatter=FMath::Clamp(43./FMath::Sqrt(Area),.41,1.8);

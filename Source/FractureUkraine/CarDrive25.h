@@ -2,6 +2,41 @@
 #include <cmath>
 #include <algorithm>
 
+
+// Four unilateral spring/damper contacts. Positions in cm, time in s, slopes in radians.
+// Each corner carries a quarter of the static load. Moments use radii of gyration.
+struct FCarRide {
+    double Z=0, V=0, Pitch=0, Roll=0, PitchRate=0, RollRate=0;
+    double Grip=1;
+    bool Ready=false;
+    void Step(double dt,double fl,double fr,double rl,double rr,double ax,double ay,bool heavy){
+        const double floor[4]={fl,fr,rl,rr};
+        const double mean=(fl+fr+rl+rr)*.25;
+        if(!Ready){Z=mean;Ready=true;}
+        const double k=heavy?82.:112., c=heavy?10.:12.5;
+        const double cg=heavy?85.:54.;
+        for(double remaining=std::min(dt,.1);remaining>0;remaining-=1./120.){
+            const double h=std::min(remaining,1./120.);
+            double lift=0, nose=0, bank=0;
+            for(int i=0;i<4;++i){
+                const double x=i<2?142.:-142., y=(i%2)?82.:-82.;
+                const double deflection=floor[i]-Z-x*Pitch+y*Roll;
+                const double rate=V+x*PitchRate-y*RollRate;
+                const double force=deflection < -18.?0.:std::clamp(981.+k*deflection-c*rate+
+                    360.*std::max(0.,deflection-10.),0.,5200.)*.25;
+                lift+=force;nose+=x*force;bank-=y*force;
+            }
+            Grip=std::clamp(lift/981.,0.,1.);
+            V+=(lift-981.)*h;
+            PitchRate+=(nose+cg*ax*Grip)*h/16500.;
+            RollRate+=(bank-cg*ay*Grip)*h/6300.;
+            Z+=V*h;
+            Pitch=std::clamp(Pitch+PitchRate*h,-.31,.31);
+            Roll=std::clamp(Roll+RollRate*h,-.31,.31);
+        }
+    }
+};
+
 struct FCarDrive25 {
     double Speed = 0.0;  // signed cm/s
     double Side  = 0.0;  // cm/s rightward slip

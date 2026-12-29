@@ -62,7 +62,7 @@ void ARangeHUD::DrawHUD()
     if(Game->Driver25>=0){
         DrawRect(Ink,24,Canvas->SizeY-110,600,84);
         DrawText(FString::Printf(TEXT("%d км/ч     %s"),FMath::RoundToInt32(Game->CarMotion.Speed*.036),*Game->Navigation25()),Gold,40,Canvas->SizeY-96,GEngine->GetMediumFont());
-        DrawText(TEXT("W/S  Ход   A/D  Руль   Пробел  Тормоз   ПКМ  Обзор   E  Выйти после остановки"),White,40,Canvas->SizeY-62,GEngine->GetMediumFont());
+        DrawText(TEXT("W/S  Ход   A/D  Руль   Пробел  Тормоз   ПКМ  Обзор   C  Камера   E  Выйти после остановки"),White,40,Canvas->SizeY-62,GEngine->GetMediumFont());
         return;
     }
     if(!Game->OnFoot){
@@ -73,14 +73,32 @@ void ARangeHUD::DrawHUD()
     DrawRect(FLinearColor(.16f,.17f,.18f),42,305,290,6);
     DrawRect(Bar,42,305,HP*2.9f,6);
     if(HP>0){
-        const TCHAR* Labels[]={TEXT("ГУС Л"),TEXT("ГУС П"),TEXT("ДВИГ"),TEXT("БАШНЯ")};
+        const int Left=Game->PartHP[0], Right=Game->PartHP[1];
+        if(Left<100||Right<100){
+            const bool Broken=Left==0||Right==0;
+            const auto Alert=Broken?FLinearColor(1,.23f,.12f):Gold;
+            const float Top=Canvas->SizeY>=532?374.f:110.f;
+            const float Edge=Canvas->SizeY>=532?26.f:Canvas->SizeX-351.f;
+            DrawRect(Ink,Edge,Top,325,57);
+            DrawRect(Alert,Edge,Top,4,57);
+            const TCHAR* Note=(!Left&&!Right)?TEXT("ОБЕ ГУСЕНИЦЫ ОБОРВАНЫ"):
+                !Left?TEXT("ОБРЫВ ЛЕВОЙ ГУСЕНИЦЫ"):
+                !Right?TEXT("ОБРЫВ ПРАВОЙ ГУСЕНИЦЫ"):
+                Left<100&&Right<100?TEXT("ПОВРЕЖДЕНЫ ОБЕ ГУСЕНИЦЫ"):
+                Left<100?TEXT("ПОВРЕЖДЕНА ЛЕВАЯ ГУСЕНИЦА"):TEXT("ПОВРЕЖДЕНА ПРАВАЯ ГУСЕНИЦА");
+            DrawText(Note,Alert,Edge+16,Top+6,GEngine->GetMediumFont());
+            const TCHAR* Effect=(!Game->PartHP[2]||(!Left&&!Right))?TEXT("Ход невозможен"):
+                Left==Right?TEXT("Тяга снижена"):Left<Right?TEXT("При движении вперёд тянет влево"):TEXT("При движении вперёд тянет вправо");
+            DrawText(Effect,White,Edge+16,Top+30,GEngine->GetMediumFont(),.94f);
+        }
+        const TCHAR* Labels[]={TEXT("ЛЕВАЯ"),TEXT("ПРАВАЯ"),TEXT("ДВИГ"),TEXT("БАШНЯ")};
         DrawRect(Ink,26,319,325,52);
         for(int I=0;I<4;I++){
             const float X=42+I*76;
             const int Condition=Game->PartHP[I];
             const auto Tint=Condition==100?White:Condition>0?Gold:FLinearColor(1,.22f,.10f);
             DrawText(Labels[I],Tint,X,320,GEngine->GetMediumFont(),.9f);
-            DrawText(Condition?FString::Printf(TEXT("%d%%"),Condition):FString(TEXT("ОТКАЗ")),Tint,X,338,GEngine->GetMediumFont(),.9f);
+            DrawText(Condition?FString::Printf(TEXT("%d%%"),Condition):FString(I<2?TEXT("ОБРЫВ"):TEXT("ОТКАЗ")),Tint,X,338,GEngine->GetMediumFont(),.9f);
             DrawRect(FLinearColor(.16f,.17f,.18f),X,359,63,4);
             DrawRect(Tint,X,359,Condition*.63f,4);
         }
@@ -88,6 +106,20 @@ void ARangeHUD::DrawHUD()
     }
     if(Game->OnFoot){
         const float X=Canvas->SizeX*.5f,Y=Canvas->SizeY*.5f;
+        if(Game->Health<=0){
+            DrawRect(FLinearColor(.013f,.017f,.022f,.62f),0,0,Canvas->SizeX,Canvas->SizeY);
+            DrawRect(Ink,X-180,Y-73,360,146);
+            DrawRect(FLinearColor(1,.2f,.08f),X-180,Y-73,360,4);
+            auto CenterLine=[&](const FString& Label,float Top,FLinearColor Color,float Scale){
+                float W=0,H=0;
+                GetTextSize(Label,W,H,GEngine->GetMediumFont(),Scale);
+                DrawText(Label,Color,X-W*.5f,Top,GEngine->GetMediumFont(),Scale);
+            };
+            CenterLine(TEXT("БОЕЦ ПОГИБ"),Y-51,White,1.45f);
+            CenterLine(TEXT("R  /  Enter     Начать заново"),Y-6,Gold,1.15f);
+            CenterLine(TEXT("Esc     Выйти из игры"),Y+32,White,1.f);
+            return;
+        }
         const auto Tint=Game->HitMark>0?Gold:White;
         DrawRect(Ink,26,108,325,88);
         DrawText(FString::Printf(TEXT("ПЕХОТА     Здоровье %d     Цели %d/2"),Game->Health,Game->Defeated),Game->HitGlow>0?Gold:White,42,116,GEngine->GetMediumFont());
@@ -111,6 +143,7 @@ void ARangeHUD::DrawHUD()
         return;
     }
     DrawRect(Ink,26,239,325,30);
+    if(Game->Protected30)DrawText(TEXT("Защита старта до выстрела или выезда за 22 м"),Gold,42,217,GEngine->GetMediumFont());
     DrawText(Game->AtWorks?TEXT("E  Выйти    Z  Город    X  Азовсталь"):TEXT("E  Выйти    Z  Цеха    X  Азовсталь"),Gold,42,245,GEngine->GetMediumFont());
     if(GetOwningPlayerController()->GetPawn()->GetActorLocation().Z>15000){
         const auto Site=Project(FVector(62600,366800,0));
@@ -162,5 +195,5 @@ void ARangeHUD::DrawHUD()
     }
     DrawText(Game->Manual?TEXT("ВРУЧНУЮ"):(Game->IsFollowing()?TEXT("ТАНК"):TEXT("КАМЕРА")),Gold,42,Canvas->SizeY-88,GEngine->GetMediumFont(),1.1f);
     DrawText(Game->Status,White,147,Canvas->SizeY-88,GEngine->GetMediumFont(),1.1f);
-    DrawText(Game->Nearby25()>=0?TEXT("E   Сесть за руль"):TEXT("ЛКМ  Огонь    ПКМ  Обзор    WASD  Ход / полёт    F  Демо    T  Медленно    M  Режим    R  Заново    K/L  Сохранить / Загрузить"),White,42,Canvas->SizeY-58,GEngine->GetMediumFont(),1.f);
+    DrawText(TEXT("E  Выйти   ЛКМ  Огонь    ПКМ  Обзор    WASD  Ход / полёт    F  Демо    T  Медленно    M  Режим    R  Заново    K/L  Сохранить / Загрузить"),White,42,Canvas->SizeY-58,GEngine->GetMediumFont(),1.f);
 }

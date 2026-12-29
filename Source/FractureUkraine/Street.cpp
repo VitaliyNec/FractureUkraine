@@ -57,6 +57,8 @@ void ARangeGameMode::InitStreet()
         LoadSceneMesh(*FString::Printf(TEXT("Auto26_%d"),Model26),Offset);
         C.Shell=Actor->FindComponentByClass<UProceduralMeshComponent>();
         if(C.Shell)for(int J=0;J<C.Shell->GetNumMaterials();J++)C.Finish.Add(C.Shell->GetMaterial(J));
+        C.TireSection29=C.Finish.IndexOfByKey(Paint(0x272929));
+        C.RimSection29=C.Finish.IndexOfByKey(Paint(0x8c9294));
         LoadSceneMesh(*FString::Printf(TEXT("AutoFar26_%d"),Model26),Offset);
         C.Distant26=Cast<UProceduralMeshComponent>(Offset->GetAttachChildren().Last());
         if(C.Distant26==C.Shell)C.Distant26=nullptr;
@@ -68,8 +70,11 @@ void ARangeGameMode::InitStreet()
 void ARangeGameMode::RestoreTraffic()
 {
     for(auto& Part:CarParts)if(Part.IsValid())Part->Destroy();
-    CarParts.Reset();Driver25=-1;CarMotion={};
+    Switch30(-1);CarParts.Reset();Driver25=-1;CarMotion={};
     for(auto& C:Cars){
+        PoseWheels29(C,false,0);
+        C.Ride={};C.Steer29=C.LastSpeed29=C.SampleDelay29=0;
+        for(double& Angle:C.Roll29)Angle=0;
         if(C.Broken)FoldCar(C,0,FVector::ZeroVector);
         C.Pos=C.Start;C.Dir=C.Forward;C.From=C.A;C.To=C.B;C.Width=C.Radius;
         C.Speed=C.Span;C.Run=C.Speed;C.Phase=C.Bypass=C.Delay=C.Spin=C.Cool=0;C.Turns=0;

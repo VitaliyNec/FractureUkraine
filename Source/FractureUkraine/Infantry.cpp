@@ -1,4 +1,7 @@
 #include "RangeGameMode.h"
+#include "Boarding25.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWave.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PawnMovementComponent.h"
@@ -260,9 +263,9 @@ void ARangeGameMode::ToggleFoot()
     const auto Base=HullRoot->GetComponentLocation();
     if(Driver25>=0){UseCar25();return;}
     if(OnFoot){
-        if(Health<=0&&FootTest<0&&!PC->WasInputKeyJustPressed(EKeys::BackSpace)&&!PC->WasInputKeyJustPressed(EKeys::R))return;
-        const bool NearTank=Health>0&&HullHP>0&&FVector::Dist2D(FootEye,Base)<=485;
-        if(!NearTank&&Health>0&&UseCar25())return;
+        if(Health<=0&&FootTest<0&&!PC->WasInputKeyJustPressed(EKeys::BackSpace)&&!PC->WasInputKeyJustPressed(EKeys::R)&&!PC->WasInputKeyJustPressed(EKeys::Enter))return;
+        const bool NearTank=Health>0&&Boarding25::TankAvailable(FVector::Dist2D(FootEye,Base),HullHP>0);
+        if(Health>0&&UseCar25())return;
         if(Health>0&&(!NearTank||HullHP<=0)){
             Status=HullHP?TEXT("Подойдите к танку или машине"):TEXT("Танк уничтожен");return;
         }
@@ -280,7 +283,9 @@ void ARangeGameMode::ToggleFoot()
         Feet.Z=RoadHeight(Feet,Q);
         if(OverWater(Feet)||GetWorld()->SweepTestByChannel(Base+FVector(0,0,108),Feet+FVector(0,0,108),FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(30,70),Q))continue;
         FootEye=Feet+FVector(0,0,163);OnFoot=true;Looking=false;Manual=false;
-        DriveSpeed=Motion=0;Stride=0;PC->SetIgnoreMoveInput(true);PC->ResetIgnoreLookInput();PC->SetIgnoreLookInput(true);
+        DriveSpeed=Motion=0;Stride=Walk30=0;
+        if(auto* Move=Pawn->GetMovementComponent())Move->StopMovementImmediately();
+        PC->ResetIgnoreMoveInput();PC->SetIgnoreMoveInput(true);PC->ResetIgnoreLookInput();PC->SetIgnoreLookInput(true);
         Pawn->GetMovementComponent()->StopMovementImmediately();
         PC->SetShowMouseCursor(false);PC->SetInputMode(FInputModeGameOnly());
         PC->SetControlRotation(FRotator(0,HullRoot->GetComponentRotation().Yaw,0));
@@ -292,7 +297,12 @@ void ARangeGameMode::ToggleFoot()
 
 void ARangeGameMode::FireRifle()
 {
-    if(!OnFoot||Health<=0||RifleDelay>0||MagazineTime>0||Ammo<=0)return;
+    if(!OnFoot||Health<=0||RifleDelay>0||MagazineTime>0)return;
+    if(Ammo<=0){
+        if(Click30)UGameplayStatics::PlaySound2D(this,Click30,.73f);
+        RifleDelay=.25f;return;
+    }
+    Protected30=false;
     auto* PC=GetWorld()->GetFirstPlayerController();
     const FVector Ray=PC->GetControlRotation().Vector();
     RifleDelay=.105f;Ammo--;Cue(6,.48f);EmitBrass();
@@ -332,10 +342,17 @@ void ARangeGameMode::InfantryTick(float Dt)
 {
     Dt=FMath::Min(.05f,Dt);
     auto* PC=GetWorld()->GetFirstPlayerController();
-    if(PC->WasInputKeyJustPressed(EKeys::BackSpace)||(!Health&&PC->WasInputKeyJustPressed(EKeys::R))){
+    if(PC->WasInputKeyJustPressed(EKeys::BackSpace)||(!Health&&(PC->WasInputKeyJustPressed(EKeys::R)||PC->WasInputKeyJustPressed(EKeys::Enter)))){
         Health=0;ToggleFoot();ResetCity();Rebuild(42);if(AtWorks)StartWorks();else StreetStart();return;
     }
-    if(!Health){PC->PlayerCameraManager->UnlockFOV();AimBlend=0;Status=TEXT("Вы выбыли  ·  R  Заново");return;}
+    if(!Health){
+        if(!Carbine->GetOwner()->IsHidden()||!Launcher->GetOwner()->IsHidden()){
+            UE_LOG(LogTemp,Display,TEXT("Infantry down. Awaiting restart."));
+            Carbine->GetOwner()->SetActorHiddenInGame(true);
+            Launcher->GetOwner()->SetActorHiddenInGame(true);
+        }
+        PC->PlayerCameraManager->UnlockFOV();AimBlend=0;MagazineTime=0;return;
+    }
     RifleDelay=FMath::Max(0.f,RifleDelay-Dt);HitMark=FMath::Max(0.f,HitMark-Dt);
     if(PC->WasInputKeyJustPressed(EKeys::One))SelectTube(false);
     if(PC->WasInputKeyJustPressed(EKeys::Two))SelectTube(true);
@@ -359,31 +376,46 @@ void ARangeGameMode::InfantryTick(float Dt)
     const auto Move=FRotator(0,View.Yaw,0).RotateVector(FVector(Held(EKeys::W)-Held(EKeys::S),Held(EKeys::D)-Held(EKeys::A),0)).GetSafeNormal();
     const auto Step=Move*Dt*(Aim?165.:Held(EKeys::LeftShift)?570.:310.);
     FCollisionQueryParams Q;Q.AddIgnoredActor(PC->GetPawn());
+    const FVector From30=FootEye;
     for(auto Part:{FVector(Step.X,0,0),FVector(0,Step.Y,0)}){
         if(Part.IsNearlyZero())continue;
         const auto Next=FootEye+Part;
         auto Local=HullRoot->GetComponentTransform().InverseTransformPosition(Next);
         if(FMath::Abs(Local.X)<326&&FMath::Abs(Local.Y)<212)continue;
-        if(GetWorld()->SweepTestByChannel(FootEye-FVector(0,0,71),Next-FVector(0,0,71),FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(29,74),Q)||OverWater(Next))continue;
+        if(OverWater(Next))continue;
+        const FVector Mid=FootEye-FVector(0,0,71);
+        FHitResult Wall29;
+        if(GetWorld()->SweepSingleByChannel(Wall29,Mid,Mid+Part,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(29,74),Q)){
+            // A moving car may enter the capsule. Permit escape only away from that overlap.
+            if(!Wall29.bStartPenetrating||(Part|Wall29.Normal)<=0)continue;
+            FCollisionQueryParams Escape=Q;
+            Escape.AddIgnoredComponent(Wall29.GetComponent());
+            if(GetWorld()->SweepTestByChannel(Mid,Mid+Part,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(29,74),Escape))continue;
+        }
         FootEye=Next;FootEye.Z=RoadHeight(Next-FVector(0,0,163),Q)+163;
-        Stride+=Part.Size()*.034;
     }
-    PC->GetPawn()->SetActorLocation(FootEye);
+    const double Travel30=FVector::Dist2D(FootEye,From30);
+    Walk30=FMath::FInterpTo(Walk30,Travel30>.01?1.f:0.f,Dt,12.f);
+    const float LastStride=Stride;
+    Stride+=Travel30*(Held(EKeys::LeftShift)?.022:.027);
+    if(Boot30&&int(Stride/PI)!=int(LastStride/PI))UGameplayStatics::PlaySound2D(this,Boot30,Aim?.16f:.33f,FMath::FRandRange(.94f,1.06f));
+    const FVector Bob30=FRotator(0,View.Yaw,0).RotateVector(FVector(0,1.8*FMath::Sin(Stride),-2.35*FMath::Cos(2*Stride)))*Walk30*(1-ADS);
+    PC->GetPawn()->SetActorLocation(FootEye+Bob30);
 
     const double Phase=Tube?(TubeDelay>0&&Rockets>0?1.-TubeDelay/2.2:0.):(MagazineTime>0?1.-MagazineTime/1.6:0.);
     const double Drop=FMath::SmoothStep(0.,.24,Phase)*(1.-FMath::SmoothStep(.79,1.,Phase));
     const double Kick=Tube?FMath::Max(0.,double(TubeDelay)-2.03)*20:RifleDelay*21;
     const auto Rest=Tube?FVector(8,20,-13):FVector(6,13,-14);
     const auto Sight=Tube?FVector(2,11.8,-7.2):FVector(2,0,-7);
-    const double Sway=(1-ADS)*FMath::Sin(Stride)*.48;
+    const double Sway=Walk30*(1-ADS)*FMath::Sin(Stride)*.48;
     const auto Raised=Tube?FVector(16,30,-12):FVector(21,14,-4);
     const FVector Grip=FMath::Lerp(FMath::Lerp(Rest,Sight,ADS),Raised,Drop)+FVector(-Kick*.75,Sway,Sway);
     const auto Pose=FRotator(Kick*(1-ADS*.85)+(Tube?8.:6.)*Drop,-7*(1-ADS)-(Tube?39.:13.)*Drop,(Tube?9.:56.)*Drop-3*(1-ADS));
-    (Tube?Launcher:Carbine)->SetWorldLocationAndRotation(FootEye+View.RotateVector(Grip),View.Quaternion()*Pose.Quaternion());
+    (Tube?Launcher:Carbine)->SetWorldLocationAndRotation(FootEye+Bob30*.82+View.RotateVector(Grip),View.Quaternion()*Pose.Quaternion());
     PoseHands(View,Phase);
     if(!PC->IsInputKeyDown(EKeys::LeftMouseButton))WaitForRelease=false;
     if(WaitForRelease)return;
     if(Tube){
-        if(PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))FireTube();
+        if(PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)){if(Rockets>0&&TubeDelay<=0)Protected30=false;FireTube();}
     }else if(PC->IsInputKeyDown(EKeys::LeftMouseButton))FireRifle();
 }

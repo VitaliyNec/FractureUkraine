@@ -96,6 +96,18 @@ void ARangeGameMode::CheckModules()
     }
     ChaseCamera();
     if(ModuleFrame==42)FScreenshotRequest::RequestScreenshot(TEXT("Modules18.png"),true,false);
+    if(ModuleFrame==45){
+        ResetCity();StreetStart();
+        ApplyStrike(22,EModule::Left,HullRoot->GetComponentLocation());
+        ModuleOK&=PartHP[0]==45&&PartHP[1]==100;
+    }
+    if(ModuleFrame==48)FScreenshotRequest::RequestScreenshot(TEXT("TrackLeft.png"),true,false);
+    if(ModuleFrame==49){
+        ResetCity();StreetStart();
+        for(int I=0;I<2;++I)ApplyStrike(22,EModule::Right,HullRoot->GetComponentLocation());
+        ModuleOK&=PartHP[0]==100&&!PartHP[1];
+    }
+    if(ModuleFrame==52)FScreenshotRequest::RequestScreenshot(TEXT("TrackRight.png"),true,false);
     if(ModuleFrame==55){
         ResetCity();
         for(int Condition:PartHP)ModuleOK&=Condition==100;

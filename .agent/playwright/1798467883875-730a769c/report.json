@@ -1,0 +1,23 @@
+{
+  "status": "failed",
+  "time": "2026-12-28T14:24:43.878Z",
+  "target": "/Preview/index.html",
+  "views": [
+    {
+      "name": "desktop",
+      "width": 1366,
+      "errors": [
+        "Step 19: Failed count assertion on #rows div"
+      ],
+      "steps": 19
+    },
+    {
+      "name": "mobile",
+      "width": 375,
+      "errors": [
+        "Step 19: Failed count assertion on #rows div"
+      ],
+      "steps": 19
+    }
+  ]
+}

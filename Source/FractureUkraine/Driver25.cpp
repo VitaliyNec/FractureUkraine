@@ -1,4 +1,5 @@
 #include "RangeGameMode.h"
+#include "Boarding25.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -32,16 +33,21 @@ void ARangeGameMode::Park25()
 
 int ARangeGameMode::Nearby25() const
 {
-    double Best=520;
+    double Best=Boarding25::CarRadius;
     int Pick=-1;
     FCollisionQueryParams Q;Q.AddIgnoredActor(GetWorld()->GetFirstPlayerController()->GetPawn());
     for(int I=0;I<Cars.Num();++I){
         const auto& C=Cars[I];
         const double Dist=FVector::Dist2D(FootEye,C.Pos);
-        if(Dist>=Best||C.Wreck||C.Crush||C.Missing||C.BurnTime>=0||C.Speed>0||C.Root->GetOwner()->IsHidden())continue;
+        if(Dist>Best||(Pick>=0&&Dist==Best)||FMath::Abs(FootEye.Z-163-C.Pos.Z)>170||C.Wreck||C.Crush||C.Missing||C.BurnTime>=0||FMath::Abs(C.Run)>20||C.Slide.Size2D()>20||C.Root->GetOwner()->IsHidden())continue;
         FHitResult H;
         if(GetWorld()->LineTraceSingleByChannel(H,FootEye,C.Pos+FVector(0,0,99),ECC_Visibility,Q)&&H.GetActor()!=C.Root->GetOwner())continue;
         Best=Dist;Pick=I;
+    }
+    // Use the same nearest accessible vehicle for E and the HUD.
+    if(Pick>=0){
+        const double TankDist=FVector::Dist2D(FootEye,HullRoot->GetComponentLocation());
+        if(!Boarding25::PreferCar(TankDist,Best,HullHP>0))return -1;
     }
     return Pick;
 }
@@ -52,8 +58,10 @@ bool ARangeGameMode::UseCar25()
     if(Driver25<0){
         Driver25=Nearby25();if(Driver25<0)return false;
         auto& C=Cars[Driver25];
-        C.Run=C.Speed=0;CarMotion={};RideZ25=C.Pos.Z;
-        Spring25=GroundPitch25=GroundRoll25=CameraYaw25=0;
+        C.Run=C.Speed=0;CarMotion={};CameraYaw25=0;
+        SelectTube(false);
+        C.Ride={};C.Ride.Z=C.Pos.Z;C.Ride.Ready=true;
+        for(double& Z:C.Surface29)Z=C.Pos.Z;
         OnFoot=Following=Looking=HasSight=false;AimBlend=0;MagazineTime=0;
         PC->PlayerCameraManager->UnlockFOV();
         Carbine->GetOwner()->SetActorHiddenInGame(true);
@@ -67,7 +75,7 @@ bool ARangeGameMode::UseCar25()
         FVector P=C.Pos+Off;P.Z=RoadHeight(P,Q);
         if((OverWater(P)&&P.Z<-13)||FVector::Dist2D(P,HullRoot->GetComponentLocation())<325)continue;
         if(GetWorld()->SweepTestByChannel(C.Pos+FVector(0,0,107),P+FVector(0,0,91),FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(31,78),Q))continue;
-        Driver25=-1;CarMotion={};OnFoot=true;FootEye=P+FVector(0,0,163);
+        Switch30(-1);Driver25=-1;CarMotion={};OnFoot=true;FootEye=P+FVector(0,0,163);
         PC->GetPawn()->SetActorLocation(FootEye);PC->SetControlRotation(C.Dir.Rotation());
         Carbine->GetOwner()->SetActorHiddenInGame(false);Status=TEXT("Пешком");return true;
     }
@@ -79,28 +87,51 @@ void ARangeGameMode::WheelStep25(double Dt,double Gas,double Turn,bool Brake)
     auto& C=Cars[Driver25];
     if(C.Wreck||C.Missing||C.BurnTime>=0){CarMotion={};return;}
     const FVector Up=FVector::UpVector;
-    const double Yaw=CarMotion.Step(Dt,Gas,Turn,Brake,C.HalfZ>100);
+    const double WheelSpeedBefore=CarMotion.Speed;
+    const double Grade=(C.Surface29[0]+C.Surface29[1]-C.Surface29[2]-C.Surface29[3])/568.;
+    if(!Brake&&FMath::Abs(CarMotion.Speed)>3)CarMotion.Speed-=981.*Grade*Dt*C.Ride.Grip;
+    const double Yaw=CarMotion.Step(Dt,Gas*C.Ride.Grip,Turn,Brake&&C.Ride.Grip>.05,C.HalfZ>100)*C.Ride.Grip;
     const FVector D=FQuat(Up,Yaw).RotateVector(C.Dir).GetSafeNormal2D(),R=Up^D;
     FVector Next=C.Pos+(D*CarMotion.Speed+R*CarMotion.Side)*Dt;
     FCollisionQueryParams Q;Q.AddIgnoredActor(C.Root->GetOwner());Q.AddIgnoredActor(GetWorld()->GetFirstPlayerController()->GetPawn());
     FHitResult H;const FVector Lift=Up*(C.HalfZ+17);
     const FVector T=HullRoot->GetComponentTransform().InverseTransformPositionNoScale(Next);
     bool Hit=GetWorld()->SweepSingleByChannel(H,C.Pos+Lift,Next+Lift,D.Rotation().Quaternion(),ECC_Visibility,FCollisionShape::MakeBox(FVector{220,93,C.HalfZ-23}),Q);
-    // A car pressed against a wall must still reverse: only block when moving forward,
-    // or when the overlap lies behind us (reversing into a rear obstacle).
-    const bool Blocked=Hit&&(CarMotion.Speed>=0||((H.ImpactPoint-C.Pos)|D)<0);
-    if(Blocked||(FMath::Abs(T.X)<470&&FMath::Abs(T.Y)<300)||(OverWater(Next)&&PavementZ(Next)<-13)){
+    // A starting overlap must not prevent backing out of a wall.
+    const bool Blocked=Hit&&(!H.bStartPenetrating||((Next-C.Pos)|H.Normal)<0);
+    if(Blocked&&Hit&&H.GetActor()==BTRActor){
+        Next=C.Pos;
+        const double AbsSpeed=FMath::Abs(CarMotion.Speed);
+        const double NDotD=H.ImpactNormal|D;
+        const double NDotR=H.ImpactNormal|R;
+        CarMotion.Speed=NDotD*AbsSpeed*0.23;
+        CarMotion.Side=NDotR*AbsSpeed*0.23;
+        if(AbsSpeed>80&&BTRCarCool<=0){
+            BTRSpeed*=0.7;
+            if(!BTRDead)BTRYawKick+=FMath::Sign(CarMotion.Speed)*0.15;
+            Deform(C,H.ImpactPoint,-D*FMath::Sign(CarMotion.Speed),AbsSpeed);
+            BTRCarCool=0.45f;
+            ++BTRCarHits;
+        }
+    }else if(Blocked||(FMath::Abs(T.Z)<210&&FMath::Abs(T.X)<470&&FMath::Abs(T.Y)<300)||(OverWater(Next)&&PavementZ(Next)<-13)){
         double Speed=FMath::Abs(CarMotion.Speed);
         if(Hit&&Speed>590)Deform(C,H.ImpactPoint,-D*FMath::Sign(CarMotion.Speed),Speed);
-        CarMotion.Speed=CarMotion.Side=0;return;
+        CarMotion.Speed=CarMotion.Side=0;
+        Next=C.Pos;
     }
-    double A=RoadHeight(Next+D*142-R*82,Q),B=RoadHeight(Next+D*142+R*82,Q);
-    double L=RoadHeight(Next-D*142-R*82,Q),M=RoadHeight(Next-D*142+R*82,Q);
+    SampleWheels29(C,Next,D,Q);
+    const auto* Floor29=C.Surface29;
+    const double A=Floor29[0],B=Floor29[1],L=Floor29[2],M=Floor29[3];
     Next.Z=(A+B+L+M)*.25;
-    Spring25+=((Next.Z-RideZ25)*174-Spring25*22)*Dt;
-    RideZ25+=Spring25*Dt;
-    GroundPitch25+=((A+B-L-M)*.101-GroundPitch25)*Dt*8;
-    GroundRoll25+=((A+L-B-M)*.175-GroundRoll25)*Dt*8;
+    const double Trip=(Next-C.Pos)|D;
+    for(int I=0;I<4;++I){
+        double Path=Trip-(I%2?85.5:-85.5)*Yaw;
+        if(I<2)Path=FMath::Sign(Path)*FMath::Sqrt(Path*Path+FMath::Square(284.*Yaw));
+        C.Roll29[I]=FMath::Fmod(C.Roll29[I]+Path/36.,2.*PI);
+    }
+    const double Inv=1./FMath::Max(.0001,Dt);
+    C.Ride.Step(Dt,A,B,L,M,FMath::Clamp((CarMotion.Speed-WheelSpeedBefore)*Inv,-2200.,2200.),
+        CarMotion.Speed*Yaw*Inv,C.HalfZ>100);
     C.Dir=D;C.Pos=Next;
 }
 
@@ -126,23 +157,55 @@ FString ARangeGameMode::Navigation25() const
     return FString::Printf(TEXT("Азовсталь   ~%d м    курс %s %d°"),Remain,Angle<0?TEXT("влево"):TEXT("вправо"),FMath::RoundToInt32(FMath::Abs(Angle)));
 }
 
+void ARangeGameMode::Switch30(int Type)
+{
+    if(Type==View30)return;
+    if(View30>=0){
+        Cab30[View30]->SetVisibility(false,true);Rim30->SetVisibility(false,true);
+        if(Cars.IsValidIndex(Driver25))Cars[Driver25].Root->GetOwner()->SetActorHiddenInGame(false);
+    }
+    View30=Type;CameraYaw25=0;
+    if(Type<0)return;
+    auto Make30=[&](const TCHAR* Name){
+        auto* A=GetWorld()->SpawnActor<AActor>();
+        auto* P=NewObject<USceneComponent>(A);A->SetRootComponent(P);
+        P->RegisterComponent();LoadSceneMesh(Name,P);A->SetActorEnableCollision(false);return P;
+    };
+    if(!Cab30[Type])Cab30[Type]=Make30(Type?TEXT("CabTruck30"):TEXT("CabCar30"));
+    if(!Rim30)Rim30=Make30(TEXT("Steering30"));
+    Cab30[Type]->SetVisibility(true,true);Rim30->SetVisibility(true,true);
+    Cars[Driver25].Root->GetOwner()->SetActorHiddenInGame(true);
+}
+
 void ARangeGameMode::Drive25(float Dt)
 {
     auto* PC=GetWorld()->GetFirstPlayerController();
     if(PC->WasInputKeyJustPressed(EKeys::BackSpace)){
-        Driver25=-1;PC->ResetIgnoreMoveInput();PC->ResetIgnoreLookInput();PC->SetShowMouseCursor(true);
+        Switch30(-1);Driver25=-1;PC->ResetIgnoreMoveInput();PC->ResetIgnoreLookInput();PC->SetShowMouseCursor(true);
         PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
         ResetCity();Rebuild(42);StreetStart();return;
     }
     auto& C=Cars[Driver25];
     for(double T=FMath::Min(.1f,Dt);T>0;T-=1./60)
         WheelStep25(FMath::Min(T,1./60),PC->IsInputKeyDown(EKeys::W)-PC->IsInputKeyDown(EKeys::S),PC->IsInputKeyDown(EKeys::D)-PC->IsInputKeyDown(EKeys::A),PC->IsInputKeyDown(EKeys::SpaceBar));
-    if(!C.Wreck)C.Root->SetWorldLocationAndRotation(FVector(C.Pos.X,C.Pos.Y,RideZ25+C.HalfZ),FRotator(GroundPitch25+CarMotion.Pitch,C.Dir.Rotation().Yaw,GroundRoll25+CarMotion.Roll));
+    if(!C.Wreck)C.Root->SetWorldLocationAndRotation(FVector(C.Pos.X,C.Pos.Y,C.Ride.Z+C.HalfZ),FRotator(FMath::RadiansToDegrees(C.Ride.Pitch),C.Dir.Rotation().Yaw,FMath::RadiansToDegrees(C.Ride.Roll)));
     if(PC->IsInputKeyDown(EKeys::RightMouseButton)){
         float X,Y;PC->GetInputMouseDelta(X,Y);CameraYaw25=FMath::UnwindDegrees(CameraYaw25+X*.3);
     }else CameraYaw25*=FMath::Max(0.,1.-Dt*6.);
+    PoseWheels29(C,true,CarMotion.Steer);
+    if(C.Wreck||C.BurnTime>=0)Switch30(-1);
+    else if(PC->WasInputKeyJustPressed(EKeys::C))Switch30(View30<0?int(C.HalfZ>100):-1);
+    if(View30>=0){
+        const auto T=C.Root->GetComponentTransform();
+        const auto Eye30=T.TransformPositionNoScale(FVector(View30?93:0,-34,View30?69:42));
+        auto Rot30=T.Rotator();
+        Cab30[View30]->SetWorldLocationAndRotation(Eye30,Rot30);
+        Rim30->SetWorldLocationAndRotation(Eye30+Rot30.RotateVector(FVector(39,0,-26)),Rot30.Quaternion()*FRotator(0,0,CarMotion.Steer*150).Quaternion());
+        Rot30.Pitch-=9;Rot30.Yaw+=FMath::Clamp(double(CameraYaw25),-67.,67.);
+        PC->GetPawn()->SetActorLocation(Eye30);PC->SetControlRotation(Rot30);return;
+    }
     FVector V=C.Dir.RotateAngleAxis(CameraYaw25,FVector::UpVector);
-    FVector Aim=C.Pos+FVector(0,0,C.HalfZ+75),Eye=Aim-V*796+FVector(0,0,285);
+    FVector Aim=C.Pos+FVector(0,0,C.HalfZ+75+C.Ride.Z-C.Pos.Z),Eye=Aim-V*796+FVector(0,0,285);
     FCollisionQueryParams Q;Q.AddIgnoredActor(PC->GetPawn());Q.AddIgnoredActor(C.Root->GetOwner());
     FHitResult Hit;
     if(GetWorld()->SweepSingleByChannel(Hit,Aim,Eye,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(18),Q))Eye=Hit.Location;
@@ -164,7 +227,10 @@ void ARangeGameMode::TestDrive25()
     if(Driver25>=0){
         if(N>=115&&N<=141)WheelStep25(1./60,1,0,N>=132);
         if(N>32&&N<100)WheelStep25(1./60,1,N<46?.16:0,N>=73);
+        if(N==59||N==129)Switch30(int(N==129));
+        if(N==69||N==139)Switch30(-1);
         Drive25(0);
+        if(N==64||N==134)FScreenshotRequest::RequestScreenshot(N==64?TEXT("CabCar30.png"):TEXT("CabTruck30.png"),true,false);
         if(N==54||N==128)FScreenshotRequest::RequestScreenshot(N==54?TEXT("Drive25.png"):TEXT("Truck25.png"),true,false);
         if(N==101||N==142){
             double Distance=FVector::Dist2D(Cars[Driver25].Pos,Trip25);

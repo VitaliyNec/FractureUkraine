@@ -140,7 +140,7 @@ void ARangeGameMode::UpdateGuards(float Dt)
         return !GetWorld()->LineTraceTestByChannel(P,Destination,ECC_Visibility,Params);
     };
     HitGlow=FMath::Max(0.f,HitGlow-Dt);
-    const bool Enabled=Hostiles&&(OnFoot?Health>0:HullHP>0)&&TestDrive<0&&RideClock<0&&TestTime<0&&DemoTime<0;
+    const bool Enabled=!Protected30&&Hostiles&&(OnFoot?Health>0:HullHP>0)&&TestDrive<0&&RideClock<0&&TestTime<0&&DemoTime<0;
     GuardTimer-=Dt;
     if(!Enabled){
         if(!NoRunner)HideGuard(Runner);

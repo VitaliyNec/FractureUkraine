@@ -88,11 +88,13 @@ void ARangeGameMode::TestFix(float Dt)
     }
     case 4:{ // W in the car: straight along the car nose
         FixP0Save=Cars[Driver25].Pos;FixDirSave=Cars[Driver25].Dir;
-        for(int I=0;I<60;I++)WheelStep25(1./60,1,0,false);
+        // The van accelerates at 340 cm/s^2, so even without drag 1 s gives only 170 cm.
+        const int AccelSteps=Cars[Driver25].HalfZ>100?90:60;
+        for(int I=0;I<AccelSteps;I++)WheelStep25(1./60,1,0,false);
         const FVector D=Cars[Driver25].Pos-FixP0Save;
-        FixLen=D.Size2D();
-        FixCLat=FixLen>250?(D-FixDirSave*(D|FixDirSave)).Size2D()/FixLen:1;
-        UE_LOG(LogTemp,Display,TEXT("FixCarFwd len=%.0f lat=%.3f"),FixLen,FixCLat);
+        const double CarDistance=D.Size2D();
+        FixCLat=CarDistance>250&&(D|FixDirSave)>0?(D-FixDirSave*(D|FixDirSave)).Size2D()/CarDistance:1;
+        UE_LOG(LogTemp,Display,TEXT("FixCarFwd len=%.0f lat=%.3f steps=%d"),CarDistance,FixCLat,AccelSteps);
         FixP0Save=Cars[Driver25].Pos;
         FixPhase=5;break;
     }
@@ -109,7 +111,7 @@ void ARangeGameMode::TestFix(float Dt)
         FootEye=HullRoot->GetComponentLocation()+FVector(0,420,163);
         ToggleFoot();
         FixTankEnter=!OnFoot?1:0;
-        const bool Pass=FixGap<25&&FixTankGap<45&&FixFwd&&FixBwd&&FixLat<.03&&FixLen>250&&
+        const bool Pass=FixGap<25&&FixTankGap<45&&FixFwd&&FixBwd&&FixLat<.03&&FixLat2<.03&&FixLen>250&&
             FixEnter&&FixCLat<.03&&FixCRev&&FixTankEnter;
         UE_LOG(LogTemp,Display,TEXT("HullFixTest %s gap=%.1f tankGap=%.1f road=%.1f fwd=%d lat=%.3f len=%.0f rev=%d lat2=%.3f enter=%d clat=%.3f crev=%d tankEnter=%d"),
             Pass?TEXT("PASS"):TEXT("FAIL"),FixGap,FixTankGap,FixRoadTank,FixFwd,FixLat,FixLen,FixBwd,FixLat2,FixEnter,FixCLat,FixCRev,FixTankEnter);

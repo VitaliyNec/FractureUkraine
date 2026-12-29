@@ -1,0 +1,23 @@
+{
+  "status": "failed",
+  "time": "2026-12-28T14:23:58.596Z",
+  "target": "/Preview/index.html",
+  "views": [
+    {
+      "name": "desktop",
+      "width": 1366,
+      "errors": [
+        "Step 13: locator.waitFor: Timeout 4500ms exceeded.\nCall log:\n[2m  - waiting for locator('output').filter({ hasText: 'сохранены' }).first() to be visible[22m\n"
+      ],
+      "steps": 13
+    },
+    {
+      "name": "mobile",
+      "width": 375,
+      "errors": [
+        "Step 13: locator.waitFor: Timeout 4500ms exceeded.\nCall log:\n[2m  - waiting for locator('output').filter({ hasText: 'сохранены' }).first() to be visible[22m\n"
+      ],
+      "steps": 13
+    }
+  ]
+}
